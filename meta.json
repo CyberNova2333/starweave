@@ -1,0 +1,64 @@
+{
+  "$schema": "https://raw.githubusercontent.com/CyberNova2333/cybernova-homepage/main/public/schemas/repo-meta.v1.json",
+  "schemaVersion": 1,
+  "slug": "starweave",
+  "name": "Starweave · 星织",
+  "title": {
+    "zh": "Starweave · 星织 — 基于 Godot 4.8 的五层插件化通用 2D/3D RPG 引擎底座",
+    "en": "Starweave — Five-Layer Pluginized General 2D/3D RPG Engine Foundation for Godot 4.8"
+  },
+  "visibility": "public",
+  "status": "active",
+  "category": "media-engine",
+  "featured": false,
+  "repository": "https://github.com/CyberNova2333/starweave",
+  "license": "AGPL-3.0-only",
+  "primaryLanguage": "GDScript",
+  "techStack": [
+    "Godot 4.8",
+    "GDScript",
+    "GDExtension",
+    "Rust (Reserved)",
+    "Python 3"
+  ],
+  "tags": [
+    "godot",
+    "godot4",
+    "gdscript",
+    "rpg-engine",
+    "plugin-architecture",
+    "bullet-hell",
+    "undertale",
+    "gdextension"
+  ],
+  "summary": {
+    "zh": "基于 Godot 4.8 的五层插件化通用 RPG 引擎底座，以 Undertale 风格实时像素探索与弹幕回合混合战斗为第一适配宿主，零维度核心向通用 2D/3D RPG 平滑演进。",
+    "en": "Five-layer pluginized general RPG engine foundation for Godot 4.8, targeting Undertale-style 2D pixel exploration and real-time bullet-hell hybrid combat as its first host while keeping a dimension-agnostic core ready for 2D/3D RPG evolution."
+  },
+  "highlights": {
+    "zh": [
+      "五层单向依赖插件化架构：微内核与跨语言契约（Layer 0）、零维度 RPG 领域与引擎服务（Layer 1–2）与 2D/3D 玩法模块及第三方隔离层（Layer 3）清晰解耦",
+      "严格遵循 Godot 原生 ClassDB + Variant 最小公分母 ABI，默认 Godot 4.8 Standard + GDScript 完整 fallback 兜底，平滑预留 Rust（gdext）等原生扩展加速槽",
+      "标准 Godot 插件包形态（addons/starweave/）接入下游游戏，结合自定义 Resource（.tres）、标准预制体、声明式剧本与极简 @tool 辅助打造非程序友好的原生创作工作台",
+      "纯 Python 3 标准库 + Godot 4.8 无头 CLI 构建本地与 CI 共用的三层质量门禁与实现无关契约一致性测试体系"
+    ],
+    "en": [
+      "Strict five-layer unidirectional plugin architecture separating the microkernel and cross-language contracts (Layer 0), dimension-agnostic RPG domain and engine services (Layers 1–2), and 2D/3D gameplay modules plus third-party adapters (Layer 3)",
+      "Adheres to Godot's ClassDB + Variant lowest-common-denominator ABI with complete GDScript fallbacks on Godot 4.8 Standard while reserving native acceleration slots (Rust/gdext preferred)",
+      "Distributed as a standard Godot plugin package (addons/starweave/) turning the native Godot 4.8 editor into a designer-friendly workbench via custom Resources (.tres), prefabs, declarative scripts, and minimal @tool helpers",
+      "Unified three-tier quality gates and implementation-agnostic contract conformance testing powered purely by Python 3 stdlib and Godot 4.8 headless CLI"
+    ]
+  },
+  "roadmap": {
+    "stage": "Step 0 · 架构蓝图已验收",
+    "stageEn": "Step 0 · Architecture blueprint accepted",
+    "milestone": {
+      "zh": "已完成五层插件化架构蓝图、跨语言 ABI 契约设计、AGPLv3 附加条款与路线图落盘并获验收，下一步推进 Step 1 仓库规范、本地护栏与三层门禁骨架。",
+      "en": "Completed and accepted the five-layer plugin architecture blueprint, cross-language ABI contract design, AGPLv3 additional terms, and milestone roadmap; next step is Step 1 repository governance, local hooks, and three-tier verification scaffolding."
+    }
+  },
+  "additionalTermsConsent": {
+    "CyberNova": true
+  },
+  "updatedAt": "2026-12-22"
+}
