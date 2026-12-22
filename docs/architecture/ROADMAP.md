@@ -11,8 +11,8 @@
 | 阶段 | 目标摘要 | 状态 | 关键交付与验收门禁 |
 | :--- | :--- | :---: | :--- |
 | **Step 0** | 环境勘察、5 张架构图确认、D1–D4 拍板、仓库改名克隆至个人系列与持久化活文档落盘 | `已验收` | 本机环境核实、GitHub 改名 `CyberNova2333/starweave` 并克隆、`AGENTS.md` / `NORTH_STAR.md` / `ARCHITECTURE.md` / `ROADMAP.md` / `ADR-0001` 与双语 AGPLv3 附加条款落盘 |
-| **Step 1** | Day 0 仓库规范、本地离线护栏接电（含负向拦截实测）、`tools/check_all.py`（Tier 1~3 骨架）、`.github/workflows/ci.yml` 与最小无头测试框架 | `待确认` | 已落盘并通过 Tier 1~3 全绿与 6 项真实负向拦截实测（详见 `ADR-0002`），待维护者验收 |
-| **Step 2** | Layer 0 微内核与跨语言契约层（`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*`）+ 内核与 ABI 单测 | `待讨论` | `addons/starweave/engine/kernel/` + `contracts/` + DAG 环/缺依赖/回滚/槽位回落单测全绿 |
+| **Step 1** | Day 0 仓库规范、本地离线护栏接电（含负向拦截实测）、`tools/check_all.py`（Tier 1~3 骨架）、`.github/workflows/ci.yml` 与最小无头测试框架 | `已验收` | 已完成双端推送、对齐标准 README 格式与 v1.0.0 规范，Tier 1~3 全绿与 6 项负向拦截通过 |
+| **Step 2** | Layer 0 微内核与跨语言契约层（`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*`）+ 内核与 ABI 单测 | `待确认` | **当前聚焦小步**（先图后码方案待确认）；`addons/starweave/engine/kernel/` + `contracts/` + 单测全绿 |
 | **Step 3** | Layer 1 + Layer 2 零维度核心与服务 + 第三方插件适配器（先实测 Godot 4.8 兼容性）+ 契约一致性测试套与黄金夹具 | `待讨论` | `core.*` + `service.*` + `adapters/`（含 `fallback`）+ `verify_*_contract` 全绿 |
 | **Step 4** | Layer 3 玩法模块（`modules/world_2d` 与 `modules/battle_ut`）+ 无头探索与战斗全链路探针 | `待讨论` | 探索组件、`WorldReturnSnapshot`、同步 FSM、多敌人、弹幕池与无头探针全绿 |
 | **Step 5** | 最小中性沙盒 `samples/`（2 房间 + NPC 对话 + 存档点 + 1 场完整中性遭遇战 + 战后精确返图与读档还原）+ 下游接入与非程序协作指南 | `待讨论` | 中性沙盒可玩可测、Tier 1~3 全绿、下游挂载与策划/文案/美术协作文档齐备 |
@@ -34,7 +34,7 @@
 
 ---
 
-### Step 1：Day 0 仓库规范、本地护栏接电与三层门禁骨架（状态：`待确认`）
+### Step 1：Day 0 仓库规范、本地护栏接电与三层门禁骨架（状态：`已验收`）
 
 > **设计确认与决策沉淀**：详见 `docs/adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md`。
 
@@ -55,7 +55,19 @@
   - **Tier 3**：执行 `tests/tools/test_tier1_guards.py`（11 项 `unittest` 正反例）与零依赖 GDScript 测试运行器 `tests/headless/run_tests.gd`（含 `StarweaveTestCase` 与冒烟套件，8 项断言全绿）
 - [x] **CI 工作流 `.github/workflows/ci.yml`**：
   - 仅依赖固定 40 位 SHA 的 `actions/checkout`（`persist-credentials: false`）与 `actions/setup-python`，官方 Releases 直下 Godot `4.8.stable` 并执行 SHA-256 + SHA-512 双哈希校验，顶层 `permissions: { contents: read }` + `concurrency` + 规范中文 Job 命名 + `timeout-minutes: 20`
-- [ ] **待维护者审阅并验收 Step 1（并视需要本地提交），确认后将 Step 1 置为 `已验收` 并启动 Step 2「先图后码」设计**
+- [x] 维护者已验收 Step 1（含按 `weftale` 规范重写双语 README 并升级 `GOV-003` 文件断链检查），正式进入 Step 2「先图后码」设计评审
+
+---
+
+### Step 2：Layer 0 微内核与跨语言契约层（当前聚焦项，状态：`待确认`）
+
+> **开工前置门禁**：先向维护者呈现 Layer 0 目录映射、类图、生命周期序列图、四类扩展原语与 `contracts/*` ABI 接口契约，待确认关键取舍后再落盘 `addons/starweave/`。
+
+- [ ] `addons/starweave/plugin.cfg` 与极简 `addons/starweave/plugin.gd`（`@tool extends EditorPlugin`）
+- [ ] `addons/starweave/engine/contracts/`（纯 `ClassDB + Variant` 最小公分母 ABI，自包含零依赖 `kernel/`）
+- [ ] `addons/starweave/engine/kernel/`（`EngineHost`、`PluginRegistry` 确定性 DAG 拓扑排序与失败逆序回滚、`Service` / `ImplSlot` / `PipelineSlot` / `EventBus`）
+- [ ] `tests/unit/kernel/` 无头单测（DAG 环/缺依赖/可选依赖/`api_major`、启动回滚、`ImplSlot` `SINGLE` 回落与 `MULTI` 分派、`PipelineSlot` 短路、`EventBus` 只读载荷隔离）
+- [ ] `python3 tools/check_all.py` 全量三层门禁全绿（含 `ARCH-001`~`004`、`LIC-002`、`ANTI-*`、Tier 2 与 Tier 3）
 
 ---
 

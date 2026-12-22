@@ -371,6 +371,26 @@ class TestCommitMessageAndHooks(unittest.TestCase):
             self.assertTrue(any("1.0.0" in msg for msg in gov1), gov1)
             self.assertTrue(any("INV-REPO-005" in msg for msg in gov1), gov1)
 
+    def test_readme_broken_and_dir_link_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs" / "adr").mkdir(parents=True, exist_ok=True)
+            _write_text(root, "ASSETS_LICENSES.md", "ok")
+            _write_text(
+                root,
+                "README.md",
+                '<h1 align="center">Starweave</h1>\n<a href="README.en.md">EN</a>\n[台账](ASSETS_LICENSES.md)\n[目录](docs/adr/)\n',
+            )
+            _write_text(
+                root,
+                "README.en.md",
+                '<h1 align="center">Starweave</h1>\n<a href="README.md">ZH</a>\n[Ledger](ASSETS_LICENSES.md)\n[Broken](missing.md)\n',
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov3 = [f.message for f in findings if f.rule_id == "GOV-003"]
+            self.assertTrue(any("docs/adr/" in msg for msg in gov3), gov3)
+            self.assertTrue(any("missing.md" in msg for msg in gov3), gov3)
+
     def test_commit_msg_rules(self) -> None:
         coauthor_msg = "feat(kernel): 实现插件拓扑排序\n\n原因与影响：建立微内核。\n\nCo-authored-by: Antigravity <noreply@google.com>\n"
         self.assertEqual(validate_commit_message(coauthor_msg), [])

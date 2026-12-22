@@ -50,11 +50,11 @@
     ]
   },
   "roadmap": {
-    "stage": "Step 1 · 仓库治理与三层门禁已落盘（待验收）",
-    "stageEn": "Step 1 · Repository governance & three-tier gates implemented (awaiting review)",
+    "stage": "Step 2 · Layer 0 微内核与契约设计中",
+    "stageEn": "Step 2 · Designing Layer 0 microkernel & cross-language contracts",
     "milestone": {
-      "zh": "已完成 Step 0 持久化蓝图与 Step 1 Day 0 仓库规范、离线本地 Git Hooks、纯 Python+Godot 4.8 三层门禁引擎与无头测试运行器（待验收），下一步推进 Step 2 Layer 0 微内核与跨语言契约层。",
-      "en": "Completed Step 0 living architecture blueprint and Step 1 repository governance, offline local Git hooks, Python+Godot 4.8 three-tier verification engine, and headless test runner (awaiting review); next step is Step 2 Layer 0 microkernel and cross-language contracts."
+      "zh": "Step 0 持久化蓝图与 Step 1 仓库规范、离线 Git Hooks 与三层门禁骨架均已验收落盘，当前进入 Step 2 Layer 0 微内核（EngineHost / PluginRegistry / 四类扩展原语）与 ClassDB+Variant 契约层设计。",
+      "en": "Steps 0 and 1 (living blueprint, repository governance, offline Git hooks, and three-tier verification engine) are accepted; currently designing Step 2 Layer 0 microkernel (EngineHost, PluginRegistry, extension primitives) and ClassDB+Variant contracts."
     }
   },
   "additionalTermsConsent": {
