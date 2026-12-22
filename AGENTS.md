@@ -82,6 +82,6 @@
 
 ## 五、当前阶段交接指引
 
-- **当前状态**：Step 0 已验收；Step 1（Day 0 仓库标准元数据、双语 README、最小 `project.godot`、本地离线 Git Hooks 接电、`tools/check_all.py` Tier 1~3 门禁引擎、零依赖 GDScript 无头测试框架、`.github/workflows/ci.yml` 与 6 项真实负向拦截实测）已落盘完成，处于 `待确认` 状态，等待维护者审阅验收。
-- **下一唯一小步**：`Step 2`（Layer 0 微内核与跨语言契约层：`addons/starweave/plugin.cfg`、`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*` 与内核/ABI 单测）——详见 `docs/architecture/ROADMAP.md`。
-- **动手前动作**：新会话接手后，请先重读上述持久化活文档与全部 ADR（含 `ADR-0001`、`ADR-0002`），确认 Step 1 验收状态，在 Step 2 动代码前先向维护者呈现 Layer 0 的类/序列图与契约接口设计并获得确认。
+- **当前状态**：Step 0、Step 1 均已验收；当前聚焦 **Step 2**（Layer 0 微内核与跨语言契约层：`addons/starweave/plugin.cfg`、`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*` 与内核/ABI 单测），处于「先图后码」方案 `待确认` 状态。
+- **下一唯一小步**：`Step 2`（待维护者确认 Layer 0 类图、序列图与接口契约后置为 `进行中` 并落盘）——详见 `docs/architecture/ROADMAP.md`。
+- **动手前动作**：新会话接手后，请先重读上述持久化活文档与全部 ADR（含 `ADR-0001`、`ADR-0002`），确认当前唯一小步状态后再推进。

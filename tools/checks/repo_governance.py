@@ -317,6 +317,15 @@ def _check_repo_standard_and_meta(root: Path) -> list[Finding]:
     return findings
 
 
+def _extract_readme_links(text: str) -> list[str]:
+    targets: list[str] = []
+    for match in re.finditer(r"!?\[[^\]]*\]\(([^)]+)\)", text):
+        targets.append(match.group(1).strip())
+    for match in re.finditer(r'\b(?:src|href)="([^"]+)"', text):
+        targets.append(match.group(1).strip())
+    return targets
+
+
 def _check_bilingual_readme(root: Path) -> list[Finding]:
     findings: list[Finding] = []
     zh_path = root / "README.md"
@@ -332,12 +341,14 @@ def _check_bilingual_readme(root: Path) -> list[Finding]:
     zh_text = zh_path.read_text(encoding="utf-8")
     en_text = en_path.read_text(encoding="utf-8")
 
-    if "README.en.md" not in zh_text:
+    if not re.search(r"\]\((?:\./)?README\.en\.md\)|href=\"(?:\./)?README\.en\.md\"", zh_text):
         findings.append(Finding("GOV-003", "error", "README.md", 0, "README.md 缺少指向 README.en.md 的语言切换链接。"))
-    if "README.md" not in en_text:
+    if not re.search(r"\]\((?:\./)?README\.md\)|href=\"(?:\./)?README\.md\"", en_text):
         findings.append(Finding("GOV-003", "error", "README.en.md", 0, "README.en.md 缺少指向 README.md 的语言切换链接。"))
 
     for rel, text in (("README.md", zh_text), ("README.en.md", en_text)):
+        if not re.search(r"^(?:#\s+\S+|<h1\b[^>]*>\s*\S+)", text, re.IGNORECASE | re.MULTILINE):
+            findings.append(Finding("GOV-003", "error", rel, 1, f"{rel} 缺少有效一级标题（# 或 <h1>）。"))
         if "godot-ut-engine" in text.lower():
             findings.append(
                 Finding(
@@ -353,6 +364,29 @@ def _check_bilingual_readme(root: Path) -> list[Finding]:
             findings.append(Finding("GOV-003", "error", rel, 0, f"{rel} 未包含正式项目名称 Starweave。"))
         if "ASSETS_LICENSES.md" not in text:
             findings.append(Finding("GOV-003", "error", rel, 0, f"{rel} 缺少指向 ASSETS_LICENSES.md 的合规索引链接。"))
+
+        # 校验全部相对路径链接必须指向真实存在的文件（严禁断链或目录链接）
+        for raw_target in _extract_readme_links(text):
+            target = raw_target.strip()
+            if target.startswith("<") and target.endswith(">"):
+                target = target[1:-1].strip()
+            target = target.split()[0].split("#", 1)[0].split("?", 1)[0]
+            if not target or target.startswith("#"):
+                continue
+            if re.match(r"^(?:https?:|mailto:|tel:|data:)", target, re.IGNORECASE):
+                continue
+            candidate = (root / target.lstrip("/")) if target.startswith("/") else (root / target)
+            if not candidate.is_file():
+                findings.append(
+                    Finding(
+                        "GOV-003",
+                        "error",
+                        rel,
+                        0,
+                        f"{rel} 存在断链或非文件链接：{raw_target}",
+                        hint="所有相对链接必须指向仓库内真实存在的文件，不得指向目录或缺失路径。",
+                    )
+                )
 
     return findings
 
