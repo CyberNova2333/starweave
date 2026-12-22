@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
+# LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
+"""Git pre-commit 离线本地护栏：扫描暂存区 blob（凭证/路径/脏文件/大文件）并运行 Tier 1。"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = ROOT / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from checks.common import Finding, load_allowlist, run_git  # noqa: E402
+from checks.security_hygiene import check_blob_security  # noqa: E402
+
+
+def _list_staged_paths(root: Path) -> list[str]:
+    """返回本次提交暂存区中新增、修改或重命名后的目标文件路径。"""
+    proc = run_git(root, ["diff", "--cached", "--name-status", "-z", "--diff-filter=ACMR"])
+    if proc.returncode != 0:
+        return []
+    tokens = [tok.decode("utf-8", errors="surrogateescape") for tok in proc.stdout.split(b"\x00") if tok]
+    paths: list[str] = []
+    idx = 0
+    while idx < len(tokens):
+        status = tokens[idx]
+        idx += 1
+        if status.startswith(("R", "C")):
+            # 重命名或复制包含 old_path 与 new_path 两段
+            if idx + 1 < len(tokens):
+                paths.append(tokens[idx + 1])
+            idx += 2
+        else:
+            if idx < len(tokens):
+                paths.append(tokens[idx])
+            idx += 1
+    return paths
+
+
+def _read_staged_blob(root: Path, rel_path: str) -> bytes | None:
+    proc = run_git(root, ["show", f":{rel_path}"])
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def main() -> int:
+    allowlist, findings = load_allowlist(ROOT)
+    staged_paths = _list_staged_paths(ROOT)
+
+    for rel in staged_paths:
+        blob = _read_staged_blob(ROOT, rel)
+        if blob is None:
+            findings.append(
+                Finding("SEC-004", "error", rel, 0, f"无法读取暂存区文件对象：{rel}")
+            )
+            continue
+        findings.extend(check_blob_security(rel, blob, allowlist))
+
+    if findings:
+        print("[pre-commit] 检测到暂存区安全或脏文件违规，已阻断本次提交：", file=sys.stderr)
+        for item in findings:
+            print(item.format_human(), file=sys.stderr)
+        return 1
+
+    # 暂存区内容无高危违规后，运行全量 Tier 1 秒级静态护栏
+    gate = subprocess.run(
+        [sys.executable, str(TOOLS_DIR / "check_all.py"), "--fast"],
+        cwd=str(ROOT),
+        check=False,
+    )
+    if gate.returncode != 0:
+        print("[pre-commit] Tier 1 静态护栏未通过，已阻断本次提交。", file=sys.stderr)
+        return gate.returncode
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

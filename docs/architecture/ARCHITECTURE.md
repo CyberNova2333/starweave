@@ -295,7 +295,7 @@ flowchart TB
 
     subgraph CheckEngine["统一门禁引擎: python3 tools/check_all.py（本地与 GitHub Actions 共用）"]
         Tier1["Tier 1 (--fast 秒级静态护栏): 元数据/双语 README + Actions 40 位 SHA 基线 + ASSETS_LICENSES 对账 + 五层依赖与 ABI 检查 + 反模式黑名单"]
-        Tier2["Tier 2 (Godot 4.8 无头导入解析): godot --headless --editor --quit --path .（零容忍 SCRIPT ERROR / Parse Error）"]
+        Tier2["Tier 2 (Godot 4.8 无头导入解析): godot --headless --import --path . + 全量第一方脚本解析（零容忍 SCRIPT ERROR / Parse Error）"]
         Tier3["Tier 3 (无头自动化与契约一致性): tests/headless/run_tests.gd + 黄金正反例夹具 tests/fixtures/"]
     end
 

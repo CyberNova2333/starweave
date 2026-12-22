@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "description": "Starweave 安全扫描与大文件白名单：仅允许针对 tests/fixtures/ 下的公开测试夹具按精确 sha256 与明确 reason 登记，严禁使用通配符或豁免源码与配置目录。",
+  "entries": []
+}

@@ -11,7 +11,7 @@
 | 阶段 | 目标摘要 | 状态 | 关键交付与验收门禁 |
 | :--- | :--- | :---: | :--- |
 | **Step 0** | 环境勘察、5 张架构图确认、D1–D4 拍板、仓库改名克隆至个人系列与持久化活文档落盘 | `已验收` | 本机环境核实、GitHub 改名 `CyberNova2333/starweave` 并克隆、`AGENTS.md` / `NORTH_STAR.md` / `ARCHITECTURE.md` / `ROADMAP.md` / `ADR-0001` 与双语 AGPLv3 附加条款落盘 |
-| **Step 1** | Day 0 仓库规范、本地离线护栏接电（含负向拦截实测）、`tools/check_all.py`（Tier 1~3 骨架）、`.github/workflows/ci.yml` 与最小无头测试框架 | `待讨论` | **下一唯一推进小步**；详见第二节拆解 |
+| **Step 1** | Day 0 仓库规范、本地离线护栏接电（含负向拦截实测）、`tools/check_all.py`（Tier 1~3 骨架）、`.github/workflows/ci.yml` 与最小无头测试框架 | `待确认` | 已落盘并通过 Tier 1~3 全绿与 6 项真实负向拦截实测（详见 `ADR-0002`），待维护者验收 |
 | **Step 2** | Layer 0 微内核与跨语言契约层（`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*`）+ 内核与 ABI 单测 | `待讨论` | `addons/starweave/engine/kernel/` + `contracts/` + DAG 环/缺依赖/回滚/槽位回落单测全绿 |
 | **Step 3** | Layer 1 + Layer 2 零维度核心与服务 + 第三方插件适配器（先实测 Godot 4.8 兼容性）+ 契约一致性测试套与黄金夹具 | `待讨论` | `core.*` + `service.*` + `adapters/`（含 `fallback`）+ `verify_*_contract` 全绿 |
 | **Step 4** | Layer 3 玩法模块（`modules/world_2d` 与 `modules/battle_ut`）+ 无头探索与战斗全链路探针 | `待讨论` | 探索组件、`WorldReturnSnapshot`、同步 FSM、多敌人、弹幕池与无头探针全绿 |
@@ -34,14 +34,28 @@
 
 ---
 
-### Step 1：Day 0 仓库规范、本地护栏接电与三层门禁骨架（下一推进项，状态：`待讨论`）
+### Step 1：Day 0 仓库规范、本地护栏接电与三层门禁骨架（状态：`待确认`）
 
-> **开工前置门禁**：进入 Step 1 时，先向维护者展示 Step 1 文件结构图与 Tier 1 检查规则表，确认后再动手落盘代码。
+> **设计确认与决策沉淀**：详见 `docs/adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md`。
 
-1. 仓库标准元数据（`.github/repo-standard.json`）、双语 README、`THIRD_PARTY_NOTICES.md`、工程配置文件与最小 `project.godot`。
-2. 一键接电 `tools/setup_repo.py` 与离线本地 Git Hooks（含负向拦截实测）。
-3. 统一三层门禁 `tools/check_all.py`（Tier 1~3）与最小零依赖无头测试运行器。
-4. 纯 Python 3 + Godot 4.8 的 `.github/workflows/ci.yml`。
+- [x] **仓库标准元数据与基础文件**：
+  - `.github/repo-standard.json`（CyberNova 仓库标准 v1：`repository: "CyberNova2333/starweave"`、`category: "framework"`、`license: "AGPL-3.0-only"`、双语 README 声明、`workflows.ci`）
+  - 双语 `README.md` 与 `README.en.md`（已替换旧占位名称，同步项目定位、五层架构、许可说明与三层门禁命令）
+  - `THIRD_PARTY_NOTICES.md`（与根目录 `ASSETS_LICENSES.md` 第三、四分区保持指向与对账一致）
+  - `.repo-security-allowlist.json`（初始为空列表，Schema 限定仅允许 `tests/fixtures/` 精确 `sha256` + `reason`）
+  - `.editorconfig`、`.gitattributes`、完善 `.gitignore`、`.gitmessage.txt`
+  - 最小 `project.godot`（Godot 4.8 Standard + `gl_compatibility` 渲染器，不含业务脚本）
+- [x] **一键接电与离线本地 Git Hooks（纯 Python 3 标准库）**：
+  - `tools/setup_repo.py`：完成本机接电（`core.hooksPath = tools/repo_maintenance_hooks`、`commit.template = .gitmessage.txt`、`Python 3.15.3` / `Godot 4.8.stable` / SSH 签名自检）
+  - `tools/repo_maintenance_hooks/{pre-commit,commit-msg,pre-push}`：复用 `tools/checks/` 共享规则，实现暂存区 blob 扫描、Conventional Commits 中文标题校验与待推送历史及白名单核验
+  - **负向拦截实测**：在隔离 Git 沙盒完成 6 项真实阻断实测（`*.tscn.tmp` 脏文件、伪造密钥、五层越界依赖、非法提交标题、`pre-push` 历史泄露与白名单越权、Tier 2 孤立语法错误 `.gd`），测试后已自动清理临时目录
+- [x] **统一三层门禁脚本 `tools/check_all.py`（纯 Python 3 标准库 + Godot 4.8 CLI）**：
+  - **Tier 1（`--fast`）**：五大模块 `tools/checks/{security_hygiene,repo_governance,license_audit,arch_contracts,antipatterns}.py` 覆盖 28 条规则，含 8 条零豁免反模式黑名单
+  - **Tier 2**：执行 `godot --headless --import --path .` + `tests/headless/verify_scripts.gd` 全量第一方 `.gd` 编译解析校验，严格捕获 `SCRIPT ERROR`、`Parse Error` 与资源加载失败
+  - **Tier 3**：执行 `tests/tools/test_tier1_guards.py`（11 项 `unittest` 正反例）与零依赖 GDScript 测试运行器 `tests/headless/run_tests.gd`（含 `StarweaveTestCase` 与冒烟套件，8 项断言全绿）
+- [x] **CI 工作流 `.github/workflows/ci.yml`**：
+  - 仅依赖固定 40 位 SHA 的 `actions/checkout`（`persist-credentials: false`）与 `actions/setup-python`，官方 Releases 直下 Godot `4.8.stable` 并执行 SHA-256 + SHA-512 双哈希校验，顶层 `permissions: { contents: read }` + `concurrency` + 规范中文 Job 命名 + `timeout-minutes: 20`
+- [ ] **待维护者审阅并验收 Step 1（并视需要本地提交），确认后将 Step 1 置为 `已验收` 并启动 Step 2「先图后码」设计**
 
 ---
 

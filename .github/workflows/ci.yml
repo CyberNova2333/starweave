@@ -1,0 +1,80 @@
+name: Starweave 持续集成三层质量门禁
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_ZIP_NAME: Godot_v4.8-stable_linux.x86_64.zip
+  GODOT_BIN_NAME: Godot_v4.8-stable_linux.x86_64
+  GODOT_ZIP_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+  GODOT_ZIP_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+
+jobs:
+  static_guard:
+    name: 执行仓库静态门禁检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 配置 Python 运行环境
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: 执行 Tier 1 静态护栏检查
+        run: python3 tools/check_all.py --fast
+
+      - name: 执行静态护栏正反例单元测试
+        run: python3 -m unittest discover -s tests/tools -p "test_*.py" -v
+
+  headless_verification:
+    name: 验证无头导入并运行测试套件
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: static_guard
+    steps:
+      - name: 检出仓库代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 配置 Python 运行环境
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: 下载并双哈希校验官方 Godot 4.8 运行时
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/godot"
+          URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/${GODOT_ZIP_NAME}"
+          ZIP_PATH="${RUNNER_TEMP}/godot/${GODOT_ZIP_NAME}"
+          curl -fsSL --retry 3 --retry-delay 3 -o "${ZIP_PATH}" "${URL}"
+          echo "${GODOT_ZIP_SHA256}  ${ZIP_PATH}" | sha256sum -c -
+          echo "${GODOT_ZIP_SHA512}  ${ZIP_PATH}" | sha512sum -c -
+          unzip -q "${ZIP_PATH}" -d "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot/${GODOT_BIN_NAME}"
+          ln -sf "${RUNNER_TEMP}/godot/${GODOT_BIN_NAME}" "${RUNNER_TEMP}/godot/godot"
+          echo "${RUNNER_TEMP}/godot" >> "${GITHUB_PATH}"
+
+      - name: 核验 Godot 4.8 无头版本并执行全量三层门禁
+        run: |
+          godot --version
+          python3 tools/check_all.py
