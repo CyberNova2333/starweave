@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.0.0",
+  "repository": "CyberNova2333/starweave",
+  "visibility": "public",
+  "category": "framework",
+  "description": "面向 Godot 4.8 的五层插件化通用 2D/3D RPG 引擎底座，以 Undertale 风格实时像素探索与弹幕回合混合战斗为第一适配宿主。",
+  "topics": [
+    "godot",
+    "godot4",
+    "gdscript",
+    "rpg-engine",
+    "plugin-architecture",
+    "bullet-hell",
+    "undertale",
+    "gdextension"
+  ],
+  "homepage": null,
+  "license": "AGPL-3.0-only",
+  "readme": {
+    "primary": "zh-CN",
+    "languages": [
+      "zh-CN",
+      "en"
+    ]
+  },
+  "docsSite": null,
+  "workflows": {
+    "ci": ".github/workflows/ci.yml",
+    "docsPages": null
+  }
+}

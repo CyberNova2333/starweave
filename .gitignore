@@ -10,6 +10,10 @@
 export.cfg
 export_credentials.cfg
 *.tmp
+*.tscn*.tmp
+*.tres*.tmp
+*.scn*.tmp
+*.res*.tmp
 
 # Imported translations (automatically generated from CSV files)
 *.translation
@@ -23,3 +27,18 @@ mono_crash.*.json
 *.exe
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
+
+# Python caches (for tools/ and tests/tools/)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Secrets & local OS clutter
+.env
+.env.*
+*.pem
+*.key
+*.p12
+.DS_Store
+Thumbs.db

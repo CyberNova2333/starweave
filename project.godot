@@ -1,0 +1,20 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to params
+
+config_version=5
+
+[application]
+
+config/name="Starweave"
+config/description="Starweave · 星织 — 基于 Godot 4.8 的五层插件化通用 RPG 引擎底座"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -66,3 +66,4 @@
 | 日期 | 变更摘要 | 触发原因 | 关联 ADR |
 | :--- | :--- | :--- | :--- |
 | `2026-12-22` | 完成 Step 0 立项对齐：正式定名 **Starweave · 星织**（`addons/starweave/`），明确“UT 为第一适配宿主而非唯一目标”，仓库归属个人系列 `CyberNova2333/starweave`，确立五层插件化架构、`AGPL-3.0-only` + v1.6.7-r4 附加条款与首期全 GDScript + 预留 Rust（`gdext`）策略 | 初始架构评审与 D1–D4 拍板 | [ADR-0001](../adr/ADR-0001-architecture-and-governance-baseline.md) |
+| `2026-12-22` | 细化 Step 1 治理与门禁基线：确立 `repo-standard.json` 与 `meta.json` 分类枚举独立、Tier 2 升级为 `--headless --import` 加全量第一方 `.gd` 编译校验、`ANTI-*` 零行内豁免、开发宿主采用 `gl_compatibility` 渲染器及 CI 官方直下 Godot 4.8 + 固定哈希校验 | Step 1 先图后码设计评审与维护者拍板 | [ADR-0002](../adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md) |

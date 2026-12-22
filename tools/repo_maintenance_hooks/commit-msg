@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
+# 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
+# LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
+"""Git commit-msg 离线本地护栏：校验 Conventional Commits 中文标题与正文信息卫生。"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TOOLS_DIR = ROOT / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from checks.commit_rules import validate_commit_message  # noqa: E402
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print("[commit-msg] 缺少提交信息文件路径参数。", file=sys.stderr)
+        return 1
+
+    msg_path = Path(argv[1])
+    try:
+        raw_text = msg_path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        print(f"[commit-msg] 无法读取提交信息文件：{exc}", file=sys.stderr)
+        return 1
+
+    findings = validate_commit_message(raw_text, source_label="COMMIT_EDITMSG")
+    if findings:
+        print("[commit-msg] 提交信息未通过规范或信息卫生检查，已阻断本次提交：", file=sys.stderr)
+        for item in findings:
+            print(item.format_human(), file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
