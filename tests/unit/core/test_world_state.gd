@@ -136,10 +136,11 @@ func test_total_node_budget_and_commit_from_staging_signal_reentrancy() -> void:
 	assert_error_code(staging.set_flag("a", 2), OK)
 
 	var seen_events: Array[String] = []
-	w2.flag_changed.connect(func(fid: String, val: Variant) -> void:
+	var on_flag_changed := func(fid: String, val: Variant) -> void:
 		seen_events.append("%s=%s" % [fid, str(val)])
 		if fid == "a" and val == 2:
 			w2.set_flag("b", 2)
-	)
+	w2.flag_changed.connect(on_flag_changed)
 	assert_error_code(w2.commit_from_staging(staging), OK)
+	w2.flag_changed.disconnect(on_flag_changed)
 	assert_eq(seen_events, ["a=2", "b=2"], "回调修改 b 仅应发射一次信号，不得与旧差异循环重复")
