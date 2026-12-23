@@ -52,11 +52,11 @@
     ]
   },
   "roadmap": {
-    "stage": "Step 3A 已验收 · Step 3B 候选插件实测中",
-    "stageEn": "Step 3A accepted · Step 3B plugin compatibility testing",
+    "stage": "Step 3B 已验收 · 推进 Step 3C",
+    "stageEn": "Step 3B accepted · advancing Step 3C",
     "milestone": {
-      "zh": "Step 0 至 Step 3A 已验收。L0 存储契约与 L1 领域模型（内容索引与目录/ZIP 玩家包、世界状态与跨周目档案、任务状态机、JSON 存档迁移与原档保护）已交付。当前进入 Step 3B 前置第三方插件 Godot 4.8 实测。",
-      "en": "Steps 0 through 3A are accepted. L0 SaveStorageContract and L1 domain models (content/pack loader, world state & meta profile, quest runner, and transactional JSON saves with migration) are complete. Next is Godot 4.8 compatibility testing of candidate plugins before Step 3B."
+      "zh": "Step 0 至 Step 3B 已验收（ADR-0006/0007）：完成 L1 领域与声明式对话、原生只读阶段快照、装配截止一次性候选清单、领域提交分界线及 7 项 L2 原生服务与自适应虚拟触控；当前推进 Step 3C 轻量可选适配器与首批用户指南。",
+      "en": "Steps 0 through 3B are accepted (ADR-0006/0007): L1 domain & declarative dialogue, native read-only quest snapshots, assembly-cutoff one-shot driver sets, unified commit boundary, and 7 L2 native services with adaptive touch controls; advancing to Step 3C optional adapters and user guides."
     }
   },
   "additionalTermsConsent": {
