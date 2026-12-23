@@ -2,8 +2,8 @@
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
 extends SceneTree
-## Starweave 轻量零依赖 GDScript 无头测试运行器。
-## 用法：godot --headless --path . --script res://tests/headless/run_tests.gd [-- --filter=<关键词>]
+## 轻量零依赖 GDScript 无头测试运行器。
+## 每条用例独立实例化套件对象杜绝状态串扰，显式拦截编译失败套件、带参 test_*、空套件与 0 断言用例。
 
 const _TEST_ROOT := "res://tests"
 
@@ -28,51 +28,66 @@ func _run_all_tests() -> void:
 		var script_res: Resource = ResourceLoader.load(suite_path)
 		if script_res == null or not (script_res is GDScript):
 			suite_errors.append("无法加载测试套件：%s" % suite_path)
-			failed_cases += 1
 			continue
 
 		var gd: GDScript = script_res as GDScript
-		var instance: Variant = gd.new()
-		if not (instance is StarweaveTestCase):
-			suite_errors.append("测试套件未继承 StarweaveTestCase：%s" % suite_path)
-			failed_cases += 1
+		if not gd.can_instantiate():
+			suite_errors.append("测试套件编译失败或无法实例化：%s" % suite_path)
 			continue
 
-		var test_obj: StarweaveTestCase = instance as StarweaveTestCase
-		var test_methods: Array[String] = _extract_test_methods(test_obj)
+		var probe_instance: Variant = gd.new()
+		if not (probe_instance is HeadlessTestCase):
+			if probe_instance is Object and not (probe_instance is RefCounted):
+				(probe_instance as Object).free()
+			suite_errors.append("测试套件未继承 HeadlessTestCase：%s" % suite_path)
+			continue
+
+		var invalid_methods: Array[String] = []
+		var test_methods: Array[String] = _extract_test_methods(probe_instance as HeadlessTestCase, invalid_methods)
+		for bad_sig in invalid_methods:
+			suite_errors.append("测试方法签名无效（test_* 不得带参数）：%s::%s" % [suite_path, bad_sig])
+		if test_methods.is_empty():
+			suite_errors.append("测试套件不包含任何可执行的 test_* 方法：%s" % suite_path)
+			continue
+
 		for method_name in test_methods:
 			var full_name: String = "%s::%s" % [suite_path, method_name]
 			if not filter_kw.is_empty() and not full_name.contains(filter_kw):
 				continue
 
+			# 每条用例重新实例化，彻底隔离测试类成员状态
+			var test_obj: HeadlessTestCase = gd.new() as HeadlessTestCase
 			total_cases += 1
 			test_obj.reset_case_state()
 			await test_obj.before_each()
 			await test_obj.call(method_name)
 			await test_obj.after_each()
 
+			if test_obj.get_assertion_count() == 0 and not test_obj.has_failures():
+				test_obj.fail("测试用例未执行任何断言（禁止空断言用例静默通过）。")
+
 			total_assertions += test_obj.get_assertion_count()
 			if test_obj.has_failures():
 				failed_cases += 1
-				print("[starweave-test][FAIL] %s" % full_name)
+				print("[headless-test][FAIL] %s" % full_name)
 				for failure in test_obj.get_failures():
 					print("    - %s" % failure)
 			else:
 				passed_cases += 1
-				print("[starweave-test][PASS] %s (%d 项断言)" % [full_name, test_obj.get_assertion_count()])
+				print("[headless-test][PASS] %s (%d 项断言)" % [full_name, test_obj.get_assertion_count()])
 
 	for err_msg in suite_errors:
-		push_error("[starweave-test] %s" % err_msg)
-		print("[starweave-test][ERROR] %s" % err_msg)
+		push_error("[headless-test] %s" % err_msg)
+		print("[headless-test][ERROR] %s" % err_msg)
 
 	if total_cases == 0 and suite_errors.is_empty():
-		print("[starweave-test][ERROR] 未发现任何可执行的 test_* 用例（filter=%s）。" % filter_kw)
+		print("[headless-test][ERROR] 未发现任何可执行的 test_* 用例（filter=%s）。" % filter_kw)
 		quit(1)
 		return
 
 	print(
-		"[starweave-test] 汇总：套件 %d 份，用例 %d 项（通过 %d，失败 %d），累计断言 %d 项。"
-		% [suite_paths.size(), total_cases, passed_cases, failed_cases, total_assertions]
+		"[headless-test] 汇总：套件 %d 份（异常 %d 份），用例 %d 项（通过 %d，失败 %d），累计断言 %d 项。"
+		% [suite_paths.size(), suite_errors.size(), total_cases, passed_cases, failed_cases, total_assertions]
 	)
 	quit(0 if failed_cases == 0 and suite_errors.is_empty() else 1)
 
@@ -107,12 +122,18 @@ func _discover_test_suites(dir_path: String, out_paths: Array[String]) -> void:
 	dir.list_dir_end()
 
 
-func _extract_test_methods(test_obj: StarweaveTestCase) -> Array[String]:
+func _extract_test_methods(test_obj: HeadlessTestCase, out_invalid: Array[String]) -> Array[String]:
 	var names: Array[String] = []
+	var seen: Dictionary = {}
 	for info in test_obj.get_method_list():
 		var mname: String = str(info.get("name", ""))
+		if not mname.begins_with("test_") or seen.has(mname):
+			continue
+		seen[mname] = true
 		var args: Array = info.get("args", [])
-		if mname.begins_with("test_") and args.is_empty():
+		if args.is_empty():
 			names.append(mname)
+		else:
+			out_invalid.append(mname)
 	names.sort()
 	return names

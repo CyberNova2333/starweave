@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""Starweave 仓库一键接电脚本：配置本地离线 Git Hooks、提交模板并执行环境自检。"""
+"""仓库一键接电脚本：配置本地离线 Git Hooks、提交模板并执行环境自检。"""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def main() -> int:
             continue
         _ensure_executable(hook_path)
 
-    for script_rel in ("tools/setup_repo.py", "tools/check_all.py"):
+    for script_rel in ("tools/setup_repo.py", "tools/check_all.py", "tools/check_history.py"):
         script_path = ROOT / script_rel
         if script_path.is_file():
             _ensure_executable(script_path)
@@ -108,18 +108,24 @@ def main() -> int:
     if not godot_bin:
         print("[WARN] 未在 PATH 中找到 godot / godot4（Tier 1 静态检查仍可离线运行，Tier 2/3 需要 Godot 4.8）。")
     else:
-        proc = subprocess.run(
-            [godot_bin, "--version"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        ver = (proc.stdout or proc.stderr).strip()
-        if proc.returncode == 0 and ver.startswith("4.8."):
-            print(f"[OK] Godot 4.8 已就绪：{ver}")
-        else:
-            print(f"[WARN] 检测到 Godot，但版本并非 4.8 基线：{ver}")
+        try:
+            proc = subprocess.run(
+                [godot_bin, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+            ver = (proc.stdout or proc.stderr).strip()
+            if proc.returncode == 0 and ver.startswith("4.8."):
+                print(f"[OK] Godot 4.8 已就绪：{ver}")
+            else:
+                print(f"[WARN] 检测到 Godot，但版本并非 4.8 基线：{ver}")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"[WARN] Godot 可执行文件无法运行或超时：{exc}")
 
     # 5. 可选原生扩展工具链提示（非必需，缺省完全不阻塞）
     optional_tools = []
@@ -127,11 +133,11 @@ def main() -> int:
         if shutil.which(tool_name):
             optional_tools.append(tool_name)
     if optional_tools:
-        print(f"[INFO] 检测到可选原生扩展工具链（Step 6+ 预留）：{', '.join(optional_tools)}")
+        print(f"[INFO] 检测到可选原生扩展工具链（首版 Rust 验证单独进行）：{', '.join(optional_tools)}")
     else:
-        print("[INFO] 未安装原生扩展编译链（完全正常：Starweave 默认全 GDScript fallback 无需编译链）。")
+        print("[INFO] 未安装原生扩展工具链。日常开发、试玩和三层门禁可直接使用 GDScript 默认实现。")
 
-    if os.environ.get("STARWEAVE_SKIP_HINTS") != "1":
+    if os.environ.get("REPO_SETUP_SKIP_HINTS") != "1":
         print("\n接电完成。后续常用门禁命令：")
         print("  python3 tools/check_all.py --fast   # Tier 1 秒级静态护栏")
         print("  python3 tools/check_all.py          # Tier 1 + Tier 2 + Tier 3 全量门禁")

@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""Tier 1 五大规则组、提交信息规范与离线 Git Hooks 自动化正反例单元测试（纯 Python 标准库）。"""
+"""Tier 1 五大规则组、提交信息规范与离线 Git Hooks 自动化对抗性单元测试（纯 Python 标准库）。"""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -22,10 +24,15 @@ if str(TOOLS_DIR) not in sys.path:
 from checks.antipatterns import run_antipattern_checks  # noqa: E402
 from checks.arch_contracts import run_arch_contract_checks  # noqa: E402
 from checks.commit_rules import validate_commit_message  # noqa: E402
-from checks.common import list_repo_files, load_allowlist  # noqa: E402
+from checks.common import Finding, build_scan_context, list_repo_files, load_allowlist  # noqa: E402
 from checks.license_audit import run_license_audit_checks  # noqa: E402
 from checks.repo_governance import run_repo_governance_checks  # noqa: E402
-from checks.security_hygiene import check_forbidden_path, run_security_hygiene_checks, scan_text_hygiene  # noqa: E402
+from checks.security_hygiene import (  # noqa: E402
+    check_blob_security,
+    check_forbidden_path,
+    run_security_hygiene_checks,
+    scan_text_hygiene,
+)
 
 FIRST_PARTY_HEADER = (
     "# SPDX-License-Identifier: AGPL-3.0-only\n"
@@ -42,35 +49,165 @@ def _write_text(base: Path, rel: str, content: str) -> Path:
 
 
 class TestSecurityHygieneRules(unittest.TestCase):
-    def test_sec_001_detects_secrets_and_pem(self) -> None:
+    def test_sec_001_detects_secrets_pem_pgp_utf16_nul_and_disguised_binary(self) -> None:
         fake_pem = "-----" + "BEGIN RSA PRIVATE KEY" + "-----\nabc\n"
+        fake_pgp = "-----" + "BEGIN PGP PRIVATE KEY BLOCK" + "-----\nabc\n"
         fake_gh = "token = '" + "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1L2" + "'"
-        f1 = scan_text_hygiene(fake_pem, "docs/sample.txt")
-        f2 = scan_text_hygiene(fake_gh, "docs/sample.txt")
-        self.assertTrue(any(f.rule_id == "SEC-001" for f in f1))
-        self.assertTrue(any(f.rule_id == "SEC-001" for f in f2))
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in scan_text_hygiene(fake_pem, "docs/sample.txt")))
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in scan_text_hygiene(fake_pgp, "docs/sample.txt")))
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in scan_text_hygiene(fake_gh, "docs/sample.txt")))
 
-    def test_sec_002_and_sec_003_hygiene(self) -> None:
-        host_path = "path = '" + "/" + "home" + "/alice_dev/secret'"
-        f_host = scan_text_hygiene(host_path, "tools/demo.py")
-        self.assertTrue(any(f.rule_id == "SEC-002" for f in f_host))
+        # UTF-16LE 与单字节 NUL 注入均不得逃逸
+        utf16_bytes = fake_gh.encode("utf-16")
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("docs/cfg.txt", utf16_bytes, {})))
+        nul_injected = b"\x00" + fake_gh.encode("utf-8")
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("docs/cfg.gd", nul_injected, {})))
 
+        # 伪装成 .png 后缀的明文私钥仍被字节级特征捕获
+        self.assertTrue(
+            any(f.rule_id == "SEC-001" for f in check_blob_security("assets/fake.png", fake_pem.encode("utf-8"), {}))
+        )
+
+        # R3-08: .rs 扩展名夹带单字节 NUL、低占比 NUL 未知扩展名与奇数长度无 BOM UTF-16 均不得逃逸
+        rs_nul = b"let k = \"" + b"\x00" + fake_gh.encode("utf-8") + b"\";\n"
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("native/src/lib.rs", rs_nul, {})))
+        odd_utf16_no_bom = fake_gh.encode("utf-16-le") + b"\x00"
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("docs/odd_u16.dat", odd_utf16_no_bom, {})))
+        custom_low_nul = (b"a" * 200) + b"\x00" + fake_gh.encode("utf-8")
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("docs/custom.xyz", custom_low_nul, {})))
+
+        # G4-01: 2 字节 BOM 前缀致盲、前 4KB UTF-16 + 后段 UTF-8 混合、以及无 BOM UTF-32 均不得逃逸
+        h_seg = "h" + "ome"
+        mixed_secret = (
+            fake_pem
+            + "\n"
+            + fake_gh
+            + f"\n/{h_seg}/realuser/p\n"
+            + "alice"
+            + "@"
+            + "realcorp.io\n"
+        ).encode("utf-8")
+        bom_blind_txt = check_blob_security("docs/leak.txt", b"\xff\xfe" + mixed_secret, {})
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in bom_blind_txt), bom_blind_txt)
+        self.assertTrue(any(f.rule_id == "SEC-002" for f in bom_blind_txt), bom_blind_txt)
+        self.assertTrue(any(f.rule_id == "SEC-003" for f in bom_blind_txt), bom_blind_txt)
+
+        bom_blind_png = check_blob_security("assets/fake.png", b"\xff\xfe" + mixed_secret, {})
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in bom_blind_png), bom_blind_png)
+
+        prefix_utf16_tail_utf8 = ("a" * 2048).encode("utf-16-le") + mixed_secret
+        polyglot_findings = check_blob_security("docs/polyglot.txt", prefix_utf16_tail_utf8, {})
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in polyglot_findings), polyglot_findings)
+        self.assertTrue(any(f.rule_id == "SEC-002" for f in polyglot_findings), polyglot_findings)
+
+        utf32_no_bom = fake_gh.encode("utf-32-le")
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in check_blob_security("docs/keys.dat", utf32_no_bom, {})))
+
+        # G4-09: 白名单路径包含 NUL 字节不得崩溃，必须转为 SEC-006 Finding
+        with tempfile.TemporaryDirectory() as tmp_nul:
+            root_nul = Path(tmp_nul)
+            _write_text(
+                root_nul,
+                ".repo-security-allowlist.json",
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "entries": [{"path": "tests/fixtures/a\x00b", "sha256": "0" * 64, "reason": "bad"}],
+                    }
+                ),
+            )
+            _, nul_findings = load_allowlist(root_nul)
+            self.assertTrue(any(f.rule_id == "SEC-006" for f in nul_findings), nul_findings)
+
+        # G6-07: JSON/字典中带引号键名的通用密钥赋值必须被 SEC-001 捕获（动态拼接避免源码自触发）
+        k1 = "api_" + "key"
+        k2 = "client_" + "secret"
+        v1 = "AbCdEfGh" + "IjKlMnOpQrStUvWx"
+        v2 = "ZyXwVuTs" + "RqPoNmLkJiHgFeDc"
+        json_secret = '{"' + k1 + '": "' + v1 + '", \'' + k2 + '\': "' + v2 + '"}'
+        json_sec_findings = scan_text_hygiene(json_secret, "config/secrets.json")
+        self.assertEqual(len([f for f in json_sec_findings if f.rule_id == "SEC-001"]), 2, json_sec_findings)
+
+        # G7-07: GDScript `:=` 与显式静态类型 `: String =` 密钥赋值必须被 SEC-001 捕获
+        gd_sec = f'const {k1} := "{v1}"\nvar {k2}: String = "{v2}"\n'
+        gd_sec_findings = scan_text_hygiene(gd_sec, "samples/secret_probe.gd")
+        self.assertEqual(len([f for f in gd_sec_findings if f.rule_id == "SEC-001"]), 2, gd_sec_findings)
+
+        # G8-06 & G8-07: 高占比 NUL 未知扩展名文件不致盲 SEC-001/002/003；带前缀键名与 r/三引号密钥必须捕获
+        r8_email = "alice" + "@" + "realcorp.io"
+        nul_heavy = (
+            b"\x00" * 500
+            + f'{k1} = "{v1}"\n/{h_seg}/realuser/secret\n{r8_email}\n'.encode("utf-8")
+        )
+        nh_findings = check_blob_security("docs/secrets.dat", nul_heavy, {})
+        nh_rules = {f.rule_id for f in nh_findings}
+        self.assertEqual(nh_rules, {"SEC-001", "SEC-002", "SEC-003"}, nh_findings)
+
+        pref_and_raw_sec = (
+            f'const {k1} := r"{v1}"\n'
+            f'const secret_key := """{v2}"""\n'
+            f'const OPENAI_{k1.upper()} := "{v1}"\n'
+        )
+        pr_findings = scan_text_hygiene(pref_and_raw_sec, "samples/r8_sec.gd")
+        self.assertEqual(len([f for f in pr_findings if f.rule_id == "SEC-001"]), 3, pr_findings)
+
+    def test_sec_002_and_sec_003_hygiene_and_redos_linear_time(self) -> None:
+        # 同一行前置泛型 /home/user/ 不得遮蔽后方真实用户路径
+        h_seg = "h" + "ome"
+        masked_line = f"doc = '/{h_seg}/user/demo' real = '/{h_seg}/alice_dev/secret'"
+        self.assertTrue(any(f.rule_id == "SEC-002" for f in scan_text_hygiene(masked_line, "tools/demo.py")))
+
+        # Windows 正斜杠与 JSON 双反斜杠路径均需拦截
+        u_seg = "U" + "sers"
+        win_slash = f"p = 'C:/{u_seg}/alice_dev/proj'"
+        win_json = f'{{"p": "C:\\\\{u_seg}\\\\alice_dev\\\\proj"}}'
+        self.assertTrue(any(f.rule_id == "SEC-002" for f in scan_text_hygiene(win_slash, "tools/demo.py")))
+        self.assertTrue(any(f.rule_id == "SEC-002" for f in scan_text_hygiene(win_json, "docs/demo.json")))
+
+        # 真实邮箱拦截，官方 noreply 放行
         personal_email = "contact = 'alice" + "@" + "realcorp.io'"
-        f_email = scan_text_hygiene(personal_email, "docs/demo.md")
-        self.assertTrue(any(f.rule_id == "SEC-003" for f in f_email))
-
-        # 允许 GitHub noreply、官方 noreply 协作邮箱与 example.com
+        self.assertTrue(any(f.rule_id == "SEC-003" for f in scan_text_hygiene(personal_email, "docs/demo.md")))
         noreply = "author = '295488275+CyberNova2333" + "@" + "users.noreply.github.com'"
         coauthor = "Co-authored-by: Antigravity <noreply" + "@" + "google.com>"
         self.assertEqual(scan_text_hygiene(noreply, "docs/demo.md"), [])
         self.assertEqual(scan_text_hygiene(coauthor, "COMMIT_EDITMSG"), [])
 
-    def test_sec_004_forbidden_paths(self) -> None:
-        for bad in (".godot/global_script_class_cache.cfg", "foo.tscn.tmp", "export_credentials.cfg", ".env.local"):
+        # G-09 & G9-02: ReDoS 线性性能守卫（邮箱与通用密钥前缀正则在长对抗行上均须 <0.5s 线性完成）
+        adversarial_line = "1." * 30000
+        t0 = time.monotonic()
+        self.assertEqual(scan_text_hygiene(adversarial_line, "samples/data.tres"), [])
+        self.assertLess(time.monotonic() - t0, 0.5, "邮箱正则发生二次复杂度回溯")
+
+        adversarial_secret_line = "a-" * 25000 + "key"
+        t1 = time.monotonic()
+        self.assertEqual(scan_text_hygiene(adversarial_secret_line, "samples/data.tres"), [])
+        self.assertLess(time.monotonic() - t1, 0.5, "通用密钥前缀正则发生二次复杂度回溯")
+
+    def test_sec_004_forbidden_paths_case_insensitive_and_symlinks(self) -> None:
+        for bad in (
+            ".godot/global_script_class_cache.cfg",
+            "foo.tscn.tmp",
+            "EXPORT_CREDENTIALS.CFG",
+            ".ENV",
+            ".env.local",
+            "Id_RSA",
+            "id_ecdsa_test",
+            "cert.pfx",
+        ):
             finding = check_forbidden_path(bad)
             self.assertIsNotNone(finding, bad)
             self.assertEqual(finding.rule_id, "SEC-004")
         self.assertIsNone(check_forbidden_path("tests/headless/run_tests.gd"))
+
+        # G-07: 仓库内符号链接必须被 SEC-004 拦截
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(root, ".repo-security-allowlist.json", json.dumps({"schemaVersion": 1, "entries": []}))
+            target = _write_text(root, "docs/real.md", "# ok\n")
+            os.symlink(target, root / "docs" / "link.md")
+            ctx = build_scan_context(root)
+            findings = run_security_hygiene_checks(root, ctx.rel_files, ctx=ctx)
+            self.assertTrue(any(f.rule_id == "SEC-004" and "符号链接" in f.message for f in findings), findings)
 
     def test_sec_006_allowlist_scope_and_hash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -78,7 +215,6 @@ class TestSecurityHygieneRules(unittest.TestCase):
             fixture = _write_text(root, "tests/fixtures/sample.json", '{"ok": true}\n')
             digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
 
-            # 合法白名单通过
             _write_text(
                 root,
                 ".repo-security-allowlist.json",
@@ -86,11 +222,7 @@ class TestSecurityHygieneRules(unittest.TestCase):
                     {
                         "schemaVersion": 1,
                         "entries": [
-                            {
-                                "path": "tests/fixtures/sample.json",
-                                "sha256": digest,
-                                "reason": "公开测试夹具",
-                            }
+                            {"path": "tests/fixtures/sample.json", "sha256": digest, "reason": "公开测试夹具"}
                         ],
                     },
                     ensure_ascii=False,
@@ -100,7 +232,6 @@ class TestSecurityHygieneRules(unittest.TestCase):
             self.assertEqual(findings, [])
             self.assertIn("tests/fixtures/sample.json", entries)
 
-            # 越界路径（非 tests/fixtures/）与错误哈希均阻断
             _write_text(
                 root,
                 ".repo-security-allowlist.json",
@@ -119,42 +250,714 @@ class TestSecurityHygieneRules(unittest.TestCase):
             self.assertEqual(len(bad_findings), 2)
             self.assertTrue(all(f.rule_id == "SEC-006" for f in bad_findings))
 
-            # SEC-005 大文件阻断
+            # G2-10: bool true 不得冒充整数 schemaVersion=1
+            _write_text(root, ".repo-security-allowlist.json", json.dumps({"schemaVersion": True, "entries": []}))
+            _, bool_findings = load_allowlist(root)
+            self.assertTrue(any(f.rule_id == "SEC-006" for f in bool_findings), bool_findings)
+
+            # G8-08: tests/fixtures 父目录符号链接指向仓外目录必须被 SEC-006 阻断
+            with tempfile.TemporaryDirectory() as tmp_sym_root, tempfile.TemporaryDirectory() as tmp_outside:
+                sym_root = Path(tmp_sym_root)
+                outside_file = _write_text(Path(tmp_outside), "secret.txt", "outside")
+                outside_sha = hashlib.sha256(outside_file.read_bytes()).hexdigest()
+                (sym_root / "tests").mkdir(parents=True, exist_ok=True)
+                os.symlink(tmp_outside, sym_root / "tests" / "fixtures")
+                _write_text(
+                    sym_root,
+                    ".repo-security-allowlist.json",
+                    json.dumps(
+                        {
+                            "schemaVersion": 1,
+                            "entries": [{"path": "tests/fixtures/secret.txt", "sha256": outside_sha, "reason": "escape"}],
+                        }
+                    ),
+                )
+                _, sym_findings = load_allowlist(sym_root)
+                self.assertTrue(any(f.rule_id == "SEC-006" and "符号链接" in f.message for f in sym_findings), sym_findings)
+
             big = root / "samples" / "huge.bin"
             big.parent.mkdir(parents=True, exist_ok=True)
             big.write_bytes(b"\x00" * (2 * 1024 * 1024 + 16))
-            _write_text(
-                root,
-                ".repo-security-allowlist.json",
-                json.dumps({"schemaVersion": 1, "entries": []}),
-            )
+            _write_text(root, ".repo-security-allowlist.json", json.dumps({"schemaVersion": 1, "entries": []}))
             sec_findings = run_security_hygiene_checks(root, list_repo_files(root))
             self.assertTrue(any(f.rule_id == "SEC-005" for f in sec_findings))
 
 
 class TestGovernanceAndWorkflowRules(unittest.TestCase):
-    def test_actions_gov_004_005_006_block_violations(self) -> None:
+    def test_actions_hardened_yaml_blocks_bypasses(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # 测试：Job 级 permissions write、同缩进 steps -、env 试图覆盖 uses、大小写 Actions/Checkout、docker 无 sha256
             _write_text(
                 root,
-                ".github/workflows/bad.yml",
-                """name: Bad CI
+                ".github/workflows/evasive.yml",
+                """name: Evasive CI
 on: [push]
+permissions: {
+  packages: write,
+  contents: read
+}
+concurrency:
+  group: ci
 jobs:
-  lint:
-    name: 静态检查、安全扫描 / 打包
+  sneaky:
+    env:
+      name: 伪造名称
+      timeout-minutes: 25
+    name: 执行合法检查
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+    - uses: Actions/Checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      env:
+        uses: ./local
+    - { uses: actions/setup-python@v5 }
+    - uses: docker://alpine:latest
 """,
             )
             findings = run_repo_governance_checks(root, list_repo_files(root))
             rule_ids = {f.rule_id for f in findings}
-            self.assertIn("GOV-004", rule_ids)
-            self.assertIn("GOV-005", rule_ids)
-            self.assertIn("GOV-006", rule_ids)
+            self.assertIn("GOV-004", rule_ids, findings)
+            self.assertIn("GOV-005", rule_ids, findings)
+            self.assertIn("GOV-006", rule_ids, findings)
+            msgs = "\n".join(f.message for f in findings)
+            self.assertIn("Job `sneaky`", msgs)
+            self.assertIn("persist-credentials", msgs)
+            self.assertIn("docker://", msgs)
+
+    def test_actions_yaml_quoted_keys_multiline_flow_braces_and_multi_space_dash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                ".github/workflows/yaml_round2.yml",
+                """name: Round2 YAML Bypass
+on: [push]
+"permissions":
+  "contents": read
+concurrency:
+  group: ci
+jobs:
+  sneaky2:
+    name: 执行严格校验
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    "steps":
+      -   name: 多空格对齐
+          "uses": actions/checkout@v4
+      - {
+          "uses": "actions/setup-python@v5"
+        }
+      - {
+          name: "contains } brace",
+          uses: actions/cache@v4
+        }
+""",
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov4 = [f.message for f in findings if f.rule_id == "GOV-004"]
+            self.assertTrue(any("actions/checkout@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/setup-python@v5" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/cache@v4" in m for m in gov4), gov4)
+
+    def test_actions_round3_json_colon_flow_steps_folded_uses_block_indent_and_blank_readme_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                ".github/workflows/yaml_round3.yml",
+                """name: Round3 YAML Hardening
+on: [push]
+"permissions":{"contents":"read"}
+concurrency:
+  group: ci
+jobs:
+  job_json_and_folded:
+    name: 执行严格校验
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - {"uses":"actions/checkout@v4"}
+      - {
+          name: "multi-line string
+            with } inside quotes",
+          uses: actions/cache@v4
+        }
+      - uses: >
+          actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: |2-
+            persist-credentials: false
+  job_flow_steps:
+    name: 执行流式步骤检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps: [{"uses":"actions/checkout@v4"}]
+""",
+            )
+            _write_text(root, "ASSETS_LICENSES.md", "ok")
+            _write_text(
+                root,
+                "README.md",
+                '<h1 align="center">Starweave</h1>\n<a href="README.en.md">EN</a>\n[台账](ASSETS_LICENSES.md)\n[空白](   )\n',
+            )
+            _write_text(
+                root,
+                "README.en.md",
+                '<h1 align="center">Starweave</h1>\n<a href="README.md">ZH</a>\n[Ledger](ASSETS_LICENSES.md)\n[Angle](<   >)\n',
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov3 = [f.message for f in findings if f.rule_id == "GOV-003"]
+            gov4 = [f.message for f in findings if f.rule_id == "GOV-004"]
+            gov5 = [f.message for f in findings if f.rule_id == "GOV-005"]
+            self.assertTrue(any("空白链接" in m for m in gov3), gov3)
+            self.assertTrue(any("actions/checkout@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/cache@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("折行或块标量" in m for m in gov4), gov4)
+            self.assertTrue(any("流式数组" in m for m in gov4), gov4)
+            self.assertTrue(any("persist-credentials" in m for m in gov5), gov5)
+
+    def test_actions_round4_yaml_escapes_anchors_newline_flows_strict_perms_and_invalid_utf8_readme(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G4-02 & G4-03: 双引号 \xNN / \/ 转义、折行/块标量权限、锚点别名、换行流式 jobs/steps/step
+            _write_text(
+                root,
+                ".github/workflows/r4_escapes.yml",
+                r"""name: Round4 Escapes
+on: [push]
+"permissions":
+  contents: read
+  packages: "\x77rite"
+  issues:
+    write
+  checks: |-
+    write
+concurrency:
+  group: ci
+x-bad: &evil_step
+  uses: actions/checkout@v4
+jobs:
+  j1:
+    name: 执行严格审计
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - "\x75ses": actions/checkout@v4
+      - uses: "actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+      - *evil_step
+      -
+        { uses: actions/cache@v4 }
+  j2:
+    name: 执行换行流式步骤检查
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      [ { uses: actions/setup-python@v5 } ]
+""",
+            )
+            _write_text(
+                root,
+                ".github/workflows/r4_newline_jobs.yml",
+                """name: Round4 Newline Jobs Flow
+on: [push]
+permissions:
+  contents: read
+concurrency:
+  group: ci
+jobs:
+  { evil: { name: "x", runs-on: ubuntu-latest, steps: [{ uses: actions/checkout@v4 }] } }
+""",
+            )
+            # G4-09: 非 UTF-8 字节 README 不得抛出 UnicodeDecodeError 崩溃
+            (root / "README.md").write_bytes(b"\xff\xfe\x80\x81")
+            (root / "README.en.md").write_text("# Starweave\n", encoding="utf-8")
+
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov3 = [f.message for f in findings if f.rule_id == "GOV-003"]
+            gov4 = [f.message for f in findings if f.rule_id == "GOV-004"]
+            gov5 = [f.message for f in findings if f.rule_id == "GOV-005"]
+            self.assertTrue(any("UTF-8" in m for m in gov3), gov3)
+            self.assertTrue(any("actions/checkout@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/cache@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("锚点" in m for m in gov4), gov4)
+            self.assertTrue(any("换行流式" in m for m in gov4), gov4)
+            self.assertTrue(any("至少一个合法的块级 Job" in m for m in gov4), gov4)
+            self.assertTrue(any("persist-credentials" in m for m in gov5), gov5)
+            self.assertTrue(any("permissions.packages" in m for m in gov5), gov5)
+            self.assertTrue(any("permissions.issues" in m for m in gov5), gov5)
+            self.assertTrue(any("permissions.checks" in m for m in gov5), gov5)
+
+    def test_actions_round5_tab_comment_folded_perms_explicit_key_dots_anchor_flow_merge_and_checkout_subpath(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G5-01 ~ G5-04 综合对抗测试
+            _write_text(
+                root,
+                ".github/workflows/r5_evasive.yml",
+                "name: Round5 Evasive\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "x-dot: &.evil\n"
+                "  uses: actions/checkout@v4\n"
+                "jobs:\n"
+                "  j_tab_and_comment:\n"
+                "    name: 执行严格审计\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    permissions:\n"
+                "      write-all\n"
+                "    steps:\n"
+                "    -\trun: echo ok\n"
+                "    - uses: actions/checkout@v4\n"
+                "    -   # note: checkout\n"
+                "      uses: actions/setup-python@v5\n"
+                "    - uses: actions/checkout/.@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
+                "    - ? uses\n"
+                "      : actions/cache@v4\n"
+                "    - *.evil\n"
+                "    - {\n"
+                "        env: { D: &flow_step { uses: actions/checkout@v4 } },\n"
+                "        run: echo ok\n"
+                "      }\n"
+                "    - {\n"
+                "        <<: *flow_step\n"
+                "      }\n",
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov4 = [f.message for f in findings if f.rule_id == "GOV-004"]
+            gov5 = [f.message for f in findings if f.rule_id == "GOV-005"]
+            self.assertTrue(any("Tab" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/checkout@v4" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/setup-python@v5" in m for m in gov4), gov4)
+            self.assertTrue(any("actions/checkout/.@" in m for m in gov4), gov4)
+            self.assertTrue(any("显式映射键" in m for m in gov4), gov4)
+            self.assertTrue(any("锚点" in m for m in gov4), gov4)
+            self.assertTrue(any("流式 YAML 块禁止使用" in m for m in gov4), gov4)
+            self.assertTrue(any("折行标量" in m for m in gov5), gov5)
+            self.assertTrue(any("persist-credentials" in m for m in gov5), gov5)
+
+    def test_actions_round6_yaml_tags_directives_flow_quote_close_and_unicode_linebreaks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G6-01 ~ G6-03: 非特定标签 ! / !!str / %TAG、单行流式首冒号误切、跨行引号闭合行与 \u2028 分隔符
+            _write_text(
+                root,
+                ".github/workflows/r6_tags_and_flow.yml",
+                "%TAG !e! tag:yaml.org,2002:\n"
+                "name: Round6 Tags\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "x-bad: ! &evil\n"
+                "  uses: actions/checkout@v4\n"
+                "jobs:\n"
+                "  j_tags:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    ! permissions: write-all\n"
+                "    steps:\n"
+                "      - { !!str uses: actions/checkout@v4 }\n"
+                "      - {\n"
+                "          !!str uses: actions/setup-python@v5\n"
+                "        }\n"
+                "      - { name: \"ok\", env: { D: &e1 { uses: actions/checkout@v4 }, E: *e1, <<: *e1 }, run: echo ok }\n"
+                "      - {\n"
+                "          name: \"open\n"
+                "            close\",\tenv: { D: &e2 { uses: actions/checkout@v4 }, E: *e2, <<: *e2 }, run: echo ok\n"
+                "        }\n",
+            )
+            _write_text(
+                root,
+                ".github/workflows/r6_u2028.yml",
+                "name: Round6 U2028\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  j_u2028:\n"
+                "    name: 执行合法检查\n"
+                "    # ok\u2028   x: |\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@v4\n",
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            r6_tags = [f.message for f in findings if f.path.endswith("r6_tags_and_flow.yml")]
+            r6_u2028 = [f.message for f in findings if f.path.endswith("r6_u2028.yml")]
+            self.assertTrue(any("YAML 指令" in m for m in r6_tags), r6_tags)
+            self.assertTrue(any("流式映射键禁止使用 YAML 标签" in m for m in r6_tags), r6_tags)
+            self.assertTrue(any("Tab 分隔符" in m for m in r6_tags), r6_tags)
+            self.assertGreaterEqual(len([m for m in r6_tags if "锚点" in m or "标签" in m]), 5, r6_tags)
+            self.assertTrue(any("U+2028" in m for m in r6_u2028), r6_u2028)
+            self.assertTrue(any("actions/checkout@v4" in m for m in r6_u2028), r6_u2028)
+
+    def test_actions_round7_flow_backslash_join_bom_directive_folded_job_name_and_env_flow_quote(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G7-01, G7-03, G7-06: 流式双引号行尾 \ 续行、UTF-8 BOM 首行 %TAG、Job name 折行、env 流式跨行引号闭合
+            _write_text(
+                root,
+                ".github/workflows/r7_flow_and_folded.yml",
+                "\ufeff%TAG !e! tag:yaml.org,2002:\n"
+                "name: Round7 Hardening\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  j_r7:\n"
+                "    name: 执行合法检查\n"
+                "      ${{ github.event.issue.title }} 、构建\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    env: {\n"
+                "      A: \"open\n"
+                "      close\",\tB: &e { X: 1 }, C: *e, D: !!str ok\n"
+                "    }\n"
+                "    steps:\n"
+                "      - {\n"
+                "          \"us\\\n"
+                "          es\":actions/checkout@v4\n"
+                "        }\n",
+            )
+            findings = run_repo_governance_checks(root, list_repo_files(root))
+            r7 = [f for f in findings if f.path.endswith("r7_flow_and_folded.yml")]
+            r7_gov4 = [f.message for f in r7 if f.rule_id == "GOV-004"]
+            r7_gov5 = [f.message for f in r7 if f.rule_id == "GOV-005"]
+            r7_gov6 = [f.message for f in r7 if f.rule_id == "GOV-006"]
+            self.assertTrue(any("YAML 指令" in m for m in r7_gov4), r7_gov4)
+            self.assertTrue(any("反斜杠续行" in m for m in r7_gov4), r7_gov4)
+            self.assertTrue(any("actions/checkout@v4" in m for m in r7_gov4), r7_gov4)
+            self.assertTrue(any("Tab 分隔符" in m for m in r7_gov4), r7_gov4)
+            self.assertTrue(any("锚点" in m or "标签" in m for m in r7_gov4), r7_gov4)
+            self.assertTrue(any("persist-credentials" in m for m in r7_gov5), r7_gov5)
+            self.assertTrue(any("多行折行标量" in m for m in r7_gov6), r7_gov6)
+            self.assertTrue(any("表达式" in m for m in r7_gov6), r7_gov6)
+
+    def test_actions_round8_redos_linear_matrix_step_flow_valid_multiline_with_and_double_bom_ctx(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G8-01: 30 个重叠 verbatim tag 必须在毫秒级线性返回，绝不发生指数级 ReDoS
+            _write_text(
+                root,
+                ".github/workflows/r8_redos.yml",
+                "name: ReDoS Guard\non: [push]\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n"
+                "env: " + ("!<a> " * 35) + "x\n"
+                "jobs:\n  j1:\n    name: 执行合法检查\n    runs-on: ubuntu-latest\n    timeout-minutes: 20\n"
+                "    steps:\n      - run: echo ok\n",
+            )
+            # G8-02: strategy.matrix.include `- {`、step.env 换行流式、合法换行流式 with: 及 [ ? k : v ]
+            _write_text(
+                root,
+                ".github/workflows/r8_flow_areas.yml",
+                "name: Flow Areas\non: [push]\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n"
+                "jobs:\n"
+                "  j1:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                "        include:\n"
+                "          - {\n"
+                "              os: \"ubuntu-latest\n"
+                "              \",\tB: &e1 { uses: actions/checkout@v4 }, C: *e1, D: !!str ok,\n"
+                "              E: [ ? k : v ]\n"
+                "            }\n"
+                "    steps:\n"
+                "      - env:\n"
+                "          {\n"
+                "            A: \"open\n"
+                "            close\",\tB: &e2 { uses: actions/checkout@v4 }, C: *e2, D: !!str ok\n"
+                "          }\n"
+                "        run: echo ok\n"
+                "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n"
+                "        with:\n"
+                "          {\n"
+                "            persist-credentials: false\n"
+                "          }\n",
+            )
+            # G8-09: 双前导 BOM 在传入 ctx（生产路径）时也必须报 GOV-004，不得双重剥离放行
+            _write_text(
+                root,
+                ".github/workflows/r8_double_bom.yml",
+                "\ufeff\ufeffname: Double BOM\non: [push]\npermissions:\n  contents: read\nconcurrency:\n  group: ci\n"
+                "jobs:\n  j1:\n    name: 执行合法检查\n    runs-on: ubuntu-latest\n    timeout-minutes: 20\n"
+                "    steps:\n      - run: echo ok\n",
+            )
+            t0 = time.monotonic()
+            ctx = build_scan_context(root)
+            findings = run_repo_governance_checks(root, ctx.rel_files, ctx=ctx)
+            self.assertLess(time.monotonic() - t0, 1.0, "YAML 标签正则发生指数级 ReDoS")
+
+            f_areas = [f for f in findings if f.path.endswith("r8_flow_areas.yml")]
+            self.assertTrue(any("Tab 分隔符" in f.message for f in f_areas), f_areas)
+            self.assertTrue(any("流式数组值禁止使用" in f.message and "显式键" in f.message for f in f_areas), f_areas)
+            self.assertGreaterEqual(len([f for f in f_areas if "锚点" in f.message or "标签" in f.message]), 2, f_areas)
+            # 合法换行流式 with: { persist-credentials: false } 不得误报 GOV-005
+            self.assertFalse(any(f.rule_id == "GOV-005" for f in f_areas), f_areas)
+
+            f_dbom = [f for f in findings if f.path.endswith("r8_double_bom.yml")]
+            self.assertTrue(any("U+FEFF" in f.message for f in f_dbom), f_dbom)
+
+    def test_actions_round9_block_multiline_quote_unclosed_flow_apostrophe_and_tag_redos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G9-01: 块级多行引号标量续行以 `[` 开头且闭合引号不得致盲后续步骤/Job，同时对合法块级多行引号零误报
+            _write_text(
+                root,
+                ".github/workflows/r9_block_quote_blind.yml",
+                "name: Round9 Block Quote\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  valid_job:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - env:\n"
+                '          NOTE: "start\n'
+                '            [ open bracket and close quote"\n'
+                "        run: echo ok\n"
+                "      - name: Don't break plain scalar parsing\n"
+                "        uses: actions/checkout@v4\n"
+                "      - { name: don't, uses: actions/setup-python@v5, run: echo isn't }\n"
+                "  evil_job:\n"
+                "    name: bad,name ${{ github.event.issue.title }}\n"
+                "    runs-on: ubuntu-latest\n"
+                "    permissions: write-all\n"
+                "    steps:\n"
+                "      - uses: evil/backdoor@main\n",
+            )
+            # G9-01 补充：合法块级多行引号（内含 !/&/*/Tab）应 0 误报；多行引号 Job name 与 EOF 未闭合流式块必须报错
+            _write_text(
+                root,
+                ".github/workflows/r9_clean_ml_quote.yml",
+                "name: Round9 Clean ML Quote\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  clean_job:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - env:\n"
+                '          NOTE: "line 1\n'
+                "            [ &not_anchor !not_tag\tstill_inside\n"
+                '            close quote" # trailing comment\n'
+                "        run: echo ok\n",
+            )
+            _write_text(
+                root,
+                ".github/workflows/r9_unclosed_and_ml_name.yml",
+                "name: Round9 Unclosed\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  j1:\n"
+                '    name: "执行合法检查\n'
+                '      ${{ github.event.issue.title }}"\n'
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - env: [\n",
+            )
+            # G9-03: `:!<` 与 `:!a...[` 90KB 对抗行必须严格 O(L) 线性完成
+            _write_text(
+                root,
+                ".github/workflows/r9_tag_redos.yml",
+                "name: Round9 Tag ReDoS\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "env:\n"
+                f"  A: {':!<' * 30000}\n"
+                f"  B: {':!a' * 30000}[\n"
+                "jobs:\n"
+                "  j1:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    steps:\n"
+                "      - run: echo ok\n",
+            )
+            t0 = time.monotonic()
+            ctx = build_scan_context(root)
+            findings = run_repo_governance_checks(root, ctx.rel_files, ctx=ctx)
+            self.assertLess(time.monotonic() - t0, 1.0, "YAML 流式标签扫描发生 O(L^2) 回溯")
+
+            f_blind = [f for f in findings if f.path.endswith("r9_block_quote_blind.yml")]
+            blind_msgs = "\n".join(f.message for f in f_blind)
+            self.assertIn("actions/checkout@v4", blind_msgs)
+            self.assertIn("actions/setup-python@v5", blind_msgs)
+            self.assertIn("evil/backdoor@main", blind_msgs)
+            self.assertIn("write-all", blind_msgs)
+            self.assertIn("表达式", blind_msgs)
+
+            f_clean = [f for f in findings if f.path.endswith("r9_clean_ml_quote.yml")]
+            self.assertEqual(f_clean, [], f_clean)
+
+            f_unclosed = [f for f in findings if f.path.endswith("r9_unclosed_and_ml_name.yml")]
+            self.assertTrue(any(f.rule_id == "GOV-006" and "多行引号" in f.message for f in f_unclosed), f_unclosed)
+            self.assertTrue(any(f.rule_id == "GOV-004" and "未闭合" in f.message for f in f_unclosed), f_unclosed)
+
+    def test_actions_round10_plain_scalar_quote_seq_block_scalar_nested_dash_glob_and_readme_redos(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # G10-01 PoC 1A & 1B: 流式普通标量内 `a "` 不得误开引号致盲后续步骤/Job 或隐藏同行 uses/锚点
+            _write_text(
+                root,
+                ".github/workflows/r10_plain_quote.yml",
+                "name: Round10 Plain Quote\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  good_job:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                '        x: [a "]\n'
+                "    steps:\n"
+                '      - { name: a ", uses: actions/checkout@v4, if: true || \' "\' != \'\' }\n'
+                "      - uses: evil/backdoor@main\n"
+                "  evil_job:\n"
+                "    name: bad,name ${{ github.event.issue.title }}\n"
+                "    runs-on: ubuntu-latest\n"
+                "    permissions: write-all\n"
+                "    steps:\n"
+                "      - uses: actions/setup-python@v5\n"
+                '# "]\n',
+            )
+            # G10-02 PoC 2A / 2B / 2C + 块级多行普通标量 `[ "`：均不得劫持流式状态机致盲后续恶意步骤/Job
+            _write_text(
+                root,
+                ".github/workflows/r10_block_scalars_and_nested.yml",
+                "name: Round10 Block Scalars\n"
+                "on: [push]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  j_seq_block:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                "        note:\n"
+                "          - |\n"
+                '            x: [ "\n'
+                "        nested:\n"
+                '          - - "open\n'
+                '            x: [ "\n'
+                "        plain_ml:\n"
+                "          - start\n"
+                '            [ "\n'
+                "    steps:\n"
+                "      - name: 运行脚本\n"
+                "        run:\n"
+                "          |\n"
+                "          echo ok\n"
+                '          [ "\n'
+                "      - uses: evil/backdoor@main\n"
+                "  evil_job:\n"
+                "    name: bad,name ${{ github.event.issue.title }}\n"
+                "    runs-on: ubuntu-latest\n"
+                "    permissions: write-all\n"
+                "    steps:\n"
+                "      - uses: actions/checkout@v4\n"
+                '# "]\n',
+            )
+            # G10-01 PoC 1C & G10-04: 合法流式普通标量引号、Glob 路径通配符与分支名不得误报 GOV-004
+            _write_text(
+                root,
+                ".github/workflows/r10_clean_glob_and_plain.yml",
+                "name: Round10 Clean\n"
+                "on:\n"
+                "  push:\n"
+                "    paths: [tests/tools/test-*.py]\n"
+                "    branches: [release-!beta]\n"
+                "permissions:\n"
+                "  contents: read\n"
+                "concurrency:\n"
+                "  group: ci\n"
+                "jobs:\n"
+                "  clean_job:\n"
+                "    name: 执行合法检查\n"
+                "    runs-on: ubuntu-latest\n"
+                "    timeout-minutes: 20\n"
+                "    strategy:\n"
+                "      matrix:\n"
+                '        label: [check " quote, normal]\n'
+                "    steps:\n"
+                "      - run: echo ok\n",
+            )
+            # G10-05: 未闭合 `[` 与 `](` 50KB 对抗 README 不得发生 O(L^2) ReDoS
+            _write_text(root, "ASSETS_LICENSES.md", "ok\n")
+            _write_text(
+                root,
+                "README.md",
+                "# Starweave\n[EN](README.en.md)\n[台账](ASSETS_LICENSES.md)\n" + "[" * 50000 + "\n",
+            )
+            _write_text(
+                root,
+                "README.en.md",
+                "# Starweave\n[ZH](README.md)\n[Ledger](ASSETS_LICENSES.md)\n" + "[a](" * 25000 + "\n",
+            )
+            t0 = time.monotonic()
+            ctx = build_scan_context(root)
+            findings = run_repo_governance_checks(root, ctx.rel_files, ctx=ctx)
+            self.assertLess(time.monotonic() - t0, 1.0, "README 链接提取或 YAML 流式扫描发生 O(L^2) 回溯")
+
+            f_pq = [f for f in findings if f.path.endswith("r10_plain_quote.yml")]
+            pq_msgs = "\n".join(f.message for f in f_pq)
+            self.assertIn("actions/checkout@v4", pq_msgs)
+            self.assertIn("evil/backdoor@main", pq_msgs)
+            self.assertIn("actions/setup-python@v5", pq_msgs)
+            self.assertIn("write-all", pq_msgs)
+            self.assertIn("表达式", pq_msgs)
+
+            f_bs = [f for f in findings if f.path.endswith("r10_block_scalars_and_nested.yml")]
+            bs_msgs = "\n".join(f.message for f in f_bs)
+            self.assertIn("evil/backdoor@main", bs_msgs)
+            self.assertIn("actions/checkout@v4", bs_msgs)
+            self.assertIn("write-all", bs_msgs)
+            self.assertIn("表达式", bs_msgs)
+
+            f_clean = [f for f in findings if f.path.endswith("r10_clean_glob_and_plain.yml")]
+            self.assertEqual(f_clean, [], f_clean)
 
     def test_meta_ai_consent_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -179,171 +982,11 @@ jobs:
             findings = run_repo_governance_checks(root, list_repo_files(root))
             self.assertTrue(any(f.rule_id == "GOV-002" and "AI" in f.message for f in findings))
 
-
-class TestLicenseAuditRules(unittest.TestCase):
-    def test_lic_002_003_004_violations(self) -> None:
+    def test_repo_standard_v1_and_readme_traversal_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_text(root, "LICENSE", "GNU AFFERO GENERAL PUBLIC LICENSE Version 3")
-            _write_text(root, "LICENSE-ADDITIONAL_TERMS-zh-CN.md", "v1.6.7-r4")
-            _write_text(root, "LICENSE-ADDITIONAL_TERMS-en.md", "v1.6.7-r4")
-            _write_text(root, "IMPLEMENTATION-GUIDE.zh-en.md", "v1.6.7-r4")
-            _write_text(root, "THIRD_PARTY_NOTICES.md", "详见 ASSETS_LICENSES.md")
-            _write_text(
-                root,
-                "ASSETS_LICENSES.md",
-                """v1.6.7-r4
-## 一、本项目人类作者与贡献者
-| P-01 | CyberNova |
-## 二、AI Agent 与自动化辅助工具
-| T-01 | Gemini | [附加条款：已明确同意] |
-## 三、上游基线、依赖与第三方代码组件
-| 无 |
-## 四、独立美术、字体与项目标识资产
-| 无 |
-""",
-            )
-            # 缺少许可头的第一方脚本
-            _write_text(root, "addons/starweave/engine/kernel/host.gd", "extends RefCounted\n")
-            # 未登记且缺少上游许可文本的第三方插件
-            _write_text(root, "addons/some_plugin/plugin.gd", "extends EditorPlugin\n")
-
-            findings = run_license_audit_checks(root, list_repo_files(root))
-            rule_ids = {f.rule_id for f in findings}
-            self.assertIn("LIC-002", rule_ids)
-            self.assertIn("LIC-003", rule_ids)
-            self.assertIn("LIC-004", rule_ids)
-            # 第三方插件文件不应触发 LIC-002（绝不要求修改第三方许可头）
-            self.assertFalse(any(f.rule_id == "LIC-002" and "some_plugin" in f.path for f in findings))
-
-
-class TestArchAndContractRules(unittest.TestCase):
-    def test_arch_001_002_003_004_detection(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            # 合法 L0 契约
-            _write_text(
-                root,
-                "addons/starweave/engine/contracts/save_dto.gd",
-                FIRST_PARTY_HEADER
-                + """class_name SaveSnapshotDTO
-extends RefCounted
-
-var world_id: StringName = &""
-
-func validate(strict: bool) -> Error:
-	return OK
-""",
-            )
-            # 违规 L0 契约：继承 Node + 内部类 + 非 ABI 类型 Callable
-            _write_text(
-                root,
-                "addons/starweave/engine/contracts/bad_contract.gd",
-                FIRST_PARTY_HEADER
-                + """extends Node
-class InnerLeak:
-	pass
-
-func bad_fn(cb: Callable) -> Object:
-	return null
-""",
-            )
-            # 违规 L1：零维度引用 Node2D + 逆向引用 L3 + 悬空 res://
-            _write_text(
-                root,
-                "addons/starweave/engine/core/save/save_service.gd",
-                FIRST_PARTY_HEADER
-                + """extends RefCounted
-const BAD_MOD = preload("res://addons/starweave/engine/modules/world_2d/player.gd")
-const MISSING = preload("res://addons/starweave/engine/core/save/not_exist.gd")
-var illegal_node: Node2D
-""",
-            )
-            # 违规 L3 modules 直导第三方 addons/
-            _write_text(
-                root,
-                "addons/starweave/engine/modules/world_2d/player.gd",
-                FIRST_PARTY_HEADER
-                + """extends Node2D
-const EXT = preload("res://addons/phantom_camera/scripts/cam.gd")
-""",
-            )
-            _write_text(root, "addons/phantom_camera/scripts/cam.gd", "extends Node2D\n")
-
-            # 合规 L3 adapters 允许引用第三方 addons/
-            _write_text(
-                root,
-                "addons/starweave/engine/adapters/phantom_camera_adapter.gd",
-                FIRST_PARTY_HEADER
-                + """extends RefCounted
-const EXT = preload("res://addons/phantom_camera/scripts/cam.gd")
-""",
-            )
-
-            findings = run_arch_contract_checks(root, list_repo_files(root))
-            rule_ids = {f.rule_id for f in findings}
-            self.assertIn("ARCH-001", rule_ids)
-            self.assertIn("ARCH-002", rule_ids)
-            self.assertIn("ARCH-003", rule_ids)
-            self.assertIn("ARCH-004", rule_ids)
-            # 合法契约与合法适配器均不应误报
-            self.assertFalse(any(f.path.endswith("save_dto.gd") for f in findings))
-            self.assertFalse(any(f.path.endswith("phantom_camera_adapter.gd") for f in findings))
-
-
-class TestAntipatternRules(unittest.TestCase):
-    def test_all_eight_antipatterns_blocked_without_exemption(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            _write_text(
-                root,
-                "addons/starweave/engine/modules/battle_ut/bad_battle.gd",
-                FIRST_PARTY_HEADER
-                + """extends Node2D
-
-var hp: int = 20:
-	set(v):
-		await get_tree().process_frame
-		hp = v
-
-var arena_col: CollisionShape2D
-
-func _process(delta: float) -> void:
-	var fps := Engine.get_frames_per_second()
-	var _t = get_tree().create_timer(0.02)
-	var nodes = get_tree().get_nodes_in_group("enemies")
-	move_and_slide()
-	if name == "HurtBox" or area.name.to_lower().contains("hurt_box"):
-		pass
-	var light := PointLight2D.new()
-	arena_col.scale = Vector2(2.0, 1.0)
-	$CollisionShape2D.scale.x = 0.5
-""",
-            )
-            # 注释与字符串中的关键词不应误报
-            _write_text(
-                root,
-                "addons/starweave/engine/modules/world_2d/clean_mover.gd",
-                FIRST_PARTY_HEADER
-                + """extends CharacterBody2D
-# 注释里提到 get_nodes_in_group() / move_and_slide() / PointLight2D 不应误报
-const DOC := "禁止 create_timer(0.01) 和 Engine.get_frames_per_second()"
-
-func _physics_process(_delta: float) -> void:
-	move_and_slide()
-""",
-            )
-            findings = run_antipattern_checks(root, list_repo_files(root))
-            rule_ids = {f.rule_id for f in findings}
-            for idx in range(1, 9):
-                self.assertIn(f"ANTI-00{idx}", rule_ids, f"缺少反模式规则 ANTI-00{idx}")
-            self.assertFalse(any(f.path.endswith("clean_mover.gd") for f in findings))
-
-
-class TestCommitMessageAndHooks(unittest.TestCase):
-    def test_repo_standard_v1_rejects_extra_keys_and_bad_version(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            (root / "docs" / "adr").mkdir(parents=True, exist_ok=True)
+            _write_text(root, "ASSETS_LICENSES.md", "ok")
             _write_text(
                 root,
                 ".github/repo-standard.json",
@@ -365,21 +1008,10 @@ class TestCommitMessageAndHooks(unittest.TestCase):
                     ensure_ascii=False,
                 ),
             )
-            findings = run_repo_governance_checks(root, list_repo_files(root))
-            gov1 = [f.message for f in findings if f.rule_id == "GOV-001"]
-            self.assertTrue(any("额外字段" in msg for msg in gov1), gov1)
-            self.assertTrue(any("1.0.0" in msg for msg in gov1), gov1)
-            self.assertTrue(any("INV-REPO-005" in msg for msg in gov1), gov1)
-
-    def test_readme_broken_and_dir_link_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "docs" / "adr").mkdir(parents=True, exist_ok=True)
-            _write_text(root, "ASSETS_LICENSES.md", "ok")
             _write_text(
                 root,
                 "README.md",
-                '<h1 align="center">Starweave</h1>\n<a href="README.en.md">EN</a>\n[台账](ASSETS_LICENSES.md)\n[目录](docs/adr/)\n',
+                '<h1 align="center">Starweave</h1>\n<a href="README.en.md">EN</a>\n[台账](ASSETS_LICENSES.md)\n[目录](docs/adr/)\n[越界](../../../../etc/hosts)\n',
             )
             _write_text(
                 root,
@@ -387,28 +1019,1107 @@ class TestCommitMessageAndHooks(unittest.TestCase):
                 '<h1 align="center">Starweave</h1>\n<a href="README.md">ZH</a>\n[Ledger](ASSETS_LICENSES.md)\n[Broken](missing.md)\n',
             )
             findings = run_repo_governance_checks(root, list_repo_files(root))
+            gov1 = [f.message for f in findings if f.rule_id == "GOV-001"]
             gov3 = [f.message for f in findings if f.rule_id == "GOV-003"]
+            self.assertTrue(any("额外字段" in msg for msg in gov1), gov1)
+            self.assertTrue(any("1.0.0" in msg for msg in gov1), gov1)
+            self.assertTrue(any("INV-REPO-005" in msg for msg in gov1), gov1)
             self.assertTrue(any("docs/adr/" in msg for msg in gov3), gov3)
+            self.assertTrue(any("越界" in msg for msg in gov3), gov3)
             self.assertTrue(any("missing.md" in msg for msg in gov3), gov3)
 
-    def test_commit_msg_rules(self) -> None:
-        coauthor_msg = "feat(kernel): 实现插件拓扑排序\n\n原因与影响：建立微内核。\n\nCo-authored-by: Antigravity <noreply@google.com>\n"
+
+class TestLicenseAuditRules(unittest.TestCase):
+    def test_lic_002_003_004_table_strict_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(root, "LICENSE", "GNU AFFERO GENERAL PUBLIC LICENSE Version 3")
+            _write_text(root, "LICENSE-ADDITIONAL_TERMS-zh-CN.md", "v1.6.7-r4")
+            _write_text(root, "LICENSE-ADDITIONAL_TERMS-en.md", "v1.6.7-r4")
+            _write_text(root, "IMPLEMENTATION-GUIDE.zh-en.md", "v1.6.7-r4")
+            _write_text(root, "THIRD_PARTY_NOTICES.md", "说明中提到 phantom_camera 详见 ASSETS_LICENSES.md")
+            # 说明文字里故意提前提到 phantom_camera 与不适用标签，表格中未登记 -> 必须被 LIC-004 拦住！
+            _write_text(
+                root,
+                "ASSETS_LICENSES.md",
+                """v1.6.7-r4
+## 一、本项目人类作者与贡献者
+| 编号 | 主体 |
+| --- | --- |
+| P-01 | CyberNova |
+## 二、AI Agent 与自动化辅助工具
+| 编号 | 工具 | 状态 |
+| --- | --- | --- |
+| T-01 | Gemini | [附加条款：已明确同意] |
+## 三、上游基线、依赖与第三方代码组件
+> 说明：未来评估 phantom_camera，须标注 `[附加条款：不适用（遵循原上游许可证）]`。
+| 组件 | 位置 | 状态 |
+| --- | --- | --- |
+| *（当前暂无）* | — | `[附加条款：不适用（遵循原上游许可证）]` |
+## 四、独立美术、字体与项目标识资产
+| 资产 | 位置 |
+| --- | --- |
+| A-01 | `assets/fonts/a.ttf` |
+""",
+            )
+            _write_text(root, "addons/starweave/engine/kernel/host.gd", "extends RefCounted\n")
+            _write_text(root, "addons/phantom_camera/plugin.gd", "extends EditorPlugin\n")
+            _write_text(root, "assets/fonts/a.ttf", "font-a")
+            _write_text(root, "assets/fonts/unlisted_b.ttf", "font-b")
+
+            findings = run_license_audit_checks(root, list_repo_files(root))
+            rule_ids = {f.rule_id for f in findings}
+            self.assertIn("LIC-002", rule_ids)
+            self.assertIn("LIC-003", rule_ids)
+            self.assertIn("LIC-004", rule_ids)
+            # 表格未登记 phantom_camera 与同目录新增的 unlisted_b.ttf 均须被拦住，已登记的 a.ttf 放行
+            lic4_paths = {f.path for f in findings if f.rule_id == "LIC-004"}
+            self.assertIn("addons/phantom_camera", lic4_paths)
+            self.assertIn("assets/fonts/unlisted_b.ttf", lic4_paths)
+            self.assertNotIn("assets/fonts/a.ttf", lic4_paths)
+            self.assertFalse(any(f.rule_id == "LIC-002" and "phantom_camera" in f.path for f in findings))
+
+    def test_lic_004_blocks_code_as_license_basename_spoof_comp_prefix_and_hidden_addon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(root, "LICENSE", "GNU AFFERO GENERAL PUBLIC LICENSE Version 3")
+            _write_text(root, "LICENSE-ADDITIONAL_TERMS-zh-CN.md", "v1.6.7-r4")
+            _write_text(root, "LICENSE-ADDITIONAL_TERMS-en.md", "v1.6.7-r4")
+            _write_text(root, "IMPLEMENTATION-GUIDE.zh-en.md", "v1.6.7-r4")
+            _write_text(
+                root,
+                "THIRD_PARTY_NOTICES.md",
+                "| 组件 | 位置 |\n| --- | --- |\n| plug_a | `addons/plug_a` |\n详见 ASSETS_LICENSES.md",
+            )
+            _write_text(
+                root,
+                "ASSETS_LICENSES.md",
+                """v1.6.7-r4
+## 一、本项目人类作者与贡献者
+| 编号 | 主体 |
+| --- | --- |
+| P-01 | CyberNova |
+## 二、AI Agent 与自动化辅助工具
+| 编号 | 工具 |
+| --- | --- |
+| T-01 | Gemini |
+## 三、上游基线、依赖与第三方代码组件
+| 编号 | 位置 |
+| --- | --- |
+| `C-1` | `addons/plug_a` |
+| `C-10` | `addons/other` |
+### 3.2
+| 编号 | 状态 |
+| --- | --- |
+| `C-10` | `[附加条款：不适用（遵循原上游许可证）]` |
+## 四、独立美术、字体与项目标识资产
+| 资产 | 位置 |
+| --- | --- |
+| A-01 | `assets/ui/icon.png` |
+""",
+            )
+            # 用 .gd 源码文件冒充许可证，必须拦截；隐藏第三方插件 .hidden_pkg 必须拦截；不同目录同名 icon.png 必须拦截
+            _write_text(root, "addons/plug_a/license_dialog.gd", "extends Node\n")
+            _write_text(root, "addons/.hidden_pkg/plugin.gd", "extends EditorPlugin\n")
+            _write_text(root, "assets/ui/icon.png", "ok")
+            _write_text(root, "samples/spoof/icon.png", "unlisted")
+
+            findings = run_license_audit_checks(root, list_repo_files(root))
+            msgs = "\n".join(f.message for f in findings if f.rule_id == "LIC-004")
+            self.assertIn("缺少随包保留的原始完整许可证文件", msgs)
+            self.assertIn("缺少标准标签", msgs)
+            self.assertIn("addons/.hidden_pkg", msgs)
+            self.assertIn("samples/spoof/icon.png", msgs)
+            self.assertNotIn("assets/ui/icon.png", msgs)
+
+            # R3-06: 已登记 addons/cam_pro 不得误匹配未登记的 addons/cam
+            _write_text(
+                root,
+                "THIRD_PARTY_NOTICES.md",
+                "| 组件 | 位置 |\n| --- | --- |\n| cam_pro | `addons/cam_pro` |\n详见 ASSETS_LICENSES.md",
+            )
+            _write_text(
+                root,
+                "ASSETS_LICENSES.md",
+                """v1.6.7-r4
+## 一、本项目人类作者与贡献者
+| 编号 | 主体 |
+| --- | --- |
+| P-01 | CyberNova |
+## 二、AI Agent 与自动化辅助工具
+| 编号 | 工具 |
+| --- | --- |
+| T-01 | Gemini |
+## 三、上游基线、依赖与第三方代码组件
+| 编号 | 位置 | 状态 |
+| --- | --- | --- |
+| `C-1` | `addons/cam_pro` | `[附加条款：不适用（遵循原上游许可证）]` |
+## 四、独立美术、字体与项目标识资产
+| 资产 | 位置 |
+| --- | --- |
+| A-01 | `assets/ui/icon.png` |
+""",
+            )
+            _write_text(root, "addons/cam_pro/LICENSE", "MIT")
+            _write_text(root, "addons/cam/LICENSE", "MIT")
+            findings2 = run_license_audit_checks(root, list_repo_files(root))
+            cam_msgs = [f.message for f in findings2 if f.rule_id == "LIC-004"]
+            self.assertTrue(any("addons/cam " in m or "addons/cam" in m for m in cam_msgs), cam_msgs)
+            self.assertFalse(any("addons/cam_pro" in m for m in cam_msgs), cam_msgs)
+
+            # G4-04 & G4-07: addons/ 根目录散落文件不得逃逸，且表格中裸词 "MIT" 不得豁免未登记 addons/MIT/
+            _write_text(root, "addons/loose.png", "png")
+            _write_text(root, "addons/contacts.txt", "email = alice" + "@" + "realcorp.io\n")
+            _write_text(root, "addons/MIT/LICENSE", "MIT")
+            _write_text(
+                root,
+                "THIRD_PARTY_NOTICES.md",
+                "| 组件 | 位置 | 许可 |\n| --- | --- | --- |\n| cam_pro | `addons/cam_pro` | MIT |\n详见 ASSETS_LICENSES.md",
+            )
+            _write_text(
+                root,
+                "ASSETS_LICENSES.md",
+                """v1.6.7-r4
+## 一、本项目人类作者与贡献者
+| 编号 | 主体 |
+| --- | --- |
+| P-01 | CyberNova |
+## 二、AI Agent 与自动化辅助工具
+| 编号 | 工具 |
+| --- | --- |
+| T-01 | Gemini |
+## 三、上游基线、依赖与第三方代码组件
+| 编号 | 位置 | 许可 | 状态 |
+| --- | --- | --- | --- |
+| `C-1` | `addons/cam_pro` | MIT | `[附加条款：不适用（遵循原上游许可证）]` |
+## 四、独立美术、字体与项目标识资产
+| 资产 | 位置 |
+| --- | --- |
+| A-01 | `assets/ui/icon.png` |
+""",
+            )
+            rel_files = list_repo_files(root)
+            findings3 = run_license_audit_checks(root, rel_files)
+            lic4_paths = {f.path for f in findings3 if f.rule_id == "LIC-004"}
+            self.assertIn("addons/loose.png", lic4_paths, findings3)
+            self.assertIn("addons/contacts.txt", lic4_paths, findings3)
+            self.assertIn("addons/MIT", lic4_paths, findings3)
+            sec_loose = scan_text_hygiene("email = alice" + "@" + "realcorp.io\n", "addons/contacts.txt")
+            self.assertTrue(any(f.rule_id == "SEC-003" for f in sec_loose), sec_loose)
+
+            # G6-05: 前言内联提及 `## 二、` 与第二分区非首竖线/含 \u2028 同意标签均须被 LIC-003 拦截
+            _write_text(
+                root,
+                "ASSETS_LICENSES.md",
+                "v1.6.7-r4\n"
+                "前言说明：详见 `## 二、` 分区规范。\n"
+                "## 一、本项目人类作者与贡献者\n"
+                "| 编号 | 主体 |\n| --- | --- |\n| P-01 | CyberNova |\n"
+                "## 二、AI Agent 与自动化辅助工具\n"
+                "- T-01: Gemini [附加条款：已明确同意]\n"
+                "| T-02 | Tool | 说明\u2028[附加条款：未发表意见] |\n"
+                "## 三、上游基线、依赖与第三方代码组件\n"
+                "| 编号 | 位置 | 状态 |\n| --- | --- | --- |\n| `C-1` | `addons/cam_pro` | `[附加条款：不适用（遵循原上游许可证）]` |\n"
+                "## 四、独立美术、字体与项目标识资产\n"
+                "| 资产 | 位置 |\n| --- | --- |\n| A-01 | `assets/ui/icon.png` |\n",
+            )
+            f_lic3 = [f for f in run_license_audit_checks(root, rel_files) if f.rule_id == "LIC-003"]
+            self.assertEqual(len(f_lic3), 2, f_lic3)
+
+
+class TestArchAndContractRules(unittest.TestCase):
+    def _scan(self, scripts: dict[str, str]) -> list[Finding]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel, source in scripts.items():
+                _write_text(root, rel, FIRST_PARTY_HEADER + source)
+            ctx = build_scan_context(root)
+            return run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+
+    def test_public_interfaces_work_across_modules_and_layers(self) -> None:
+        engine = "addons/starweave/engine/"
+        findings = self._scan({
+            engine + "kernel/engine_host.gd": "class_name EngineHost extends Node\n",
+            engine + "contracts/choices.gd": "class_name Choices extends RefCounted\n",
+            engine + "core/state/public/progress.gd": "class_name Progress extends RefCounted\n",
+            engine + "core/state/internal.gd": "class_name StateStore extends RefCounted\n",
+            engine + "core/state/writer.gd": "extends RefCounted\nvar store: StateStore\n",
+            engine + "core/story/reader.gd": "extends RefCounted\nvar state: Progress\nvar rules: Choices\n",
+            engine + "services/hud/public/panel.gd": (
+                'class_name StatusPanel extends Control\nconst State = preload("../../../core/state/public/progress.gd")\n'
+            ),
+            engine + "services/camera/camera.gd": "extends Camera2D\nvar panel: StatusPanel\n",
+            engine + "modules/world/public/map.gd": "class_name MapView extends Node2D\nvar ui: StatusPanel\n",
+            engine + "adapters/camera/adapter.gd": "extends Node\nvar state: Progress\nvar vendor: VendorCamera\n",
+            "addons/camera/node.gd": "class_name VendorCamera extends Node2D\n",
+            "samples/game.gd": "extends Node\nvar host: EngineHost\nvar map: MapView\n",
+        })
+        self.assertEqual(findings, [])
+
+    def test_internal_imports_reverse_dependencies_and_adapter_boundary(self) -> None:
+        engine = "addons/starweave/engine/"
+        blocked = {
+            "core/state/reverse.gd": "var view: StatusPanel",
+            "core/state/host.gd": "var host: EngineHost",
+            "core/story/private.gd": "var store: StateStore",
+            "services/hud/private.gd": 'const Store = preload("../../core/state/store.gd")',
+            "modules/world/direct.gd": "var vendor: VendorCamera",
+            "modules/world/hidden.gd": "var adapter: CameraAdapter",
+            "adapters/camera/private.gd": "var save: PrivateSave",
+        }
+        findings = self._scan({
+            engine + "kernel/engine_host.gd": "class_name EngineHost extends Node\n",
+            engine + "core/state/store.gd": "class_name StateStore extends RefCounted\n",
+            engine + "core/state/save_dto.gd": "class_name PrivateSave extends RefCounted\n",
+            engine + "services/hud/public/panel.gd": "class_name StatusPanel extends Control\n",
+            engine + "adapters/camera/adapter.gd": "class_name CameraAdapter extends Node\n",
+            "addons/camera/node.gd": "class_name VendorCamera extends Node2D\n",
+            **{engine + path: "extends RefCounted\n" + code + "\n" for path, code in blocked.items()},
+        })
+        self.assertEqual({f.path for f in findings if f.rule_id == "ARCH-001"}, {engine + p for p in blocked})
+
+    def test_only_scene_layers_and_the_entry_can_use_nodes(self) -> None:
+        engine = "addons/starweave/engine/"
+        findings = self._scan({
+            engine + "kernel/engine_host.gd": "extends Node\n",
+            engine + "core/story/progress.gd": "extends Node\nvar tree: SceneTree\nvar hud: Control\n",
+            engine + "core/story/clean.gd": 'extends RefCounted\nconst LABEL := "SceneTree" # Node\n',
+            engine + "services/display/view.gd": "extends Control\nvar tree: SceneTree\nvar camera: Camera2D\n",
+        })
+        self.assertEqual(
+            [(f.path, f.line) for f in findings if f.rule_id == "ARCH-002"],
+            [(engine + "core/story/progress.gd", line) for line in (4, 5, 6)],
+        )
+
+    def test_only_cross_language_contracts_require_native_signatures(self) -> None:
+        engine = "addons/starweave/engine/"
+        findings = self._scan({
+            engine + "contracts/strategy.gd": "class_name ScriptStrategy extends RefCounted\n",
+            engine + "contracts/rules.gd": (
+                "extends RefCounted\n"
+                "func add(id: StringName, item: RefCounted) -> Error: return OK\n"
+                "func _helper(cb: Callable) -> void: pass\n"
+                "func bad(item: ScriptStrategy) -> void: pass\n"
+                "signal invalid(items: Array[ScriptStrategy])\n"
+            ),
+            engine + "core/story/public/script.gd": "extends RefCounted\nfunc run(cb: Callable) -> void: pass\n",
+        })
+        self.assertEqual(
+            [(f.rule_id, f.path, f.line) for f in findings],
+            [("ARCH-003", engine + "contracts/rules.gd", line) for line in (7, 8)],
+        )
+
+    def test_arch_001_002_003_004_hardened_against_bypasses(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/save_dto.gd",
+                FIRST_PARTY_HEADER
+                + """class_name SaveSnapshotDTO
+extends RefCounted
+
+var world_id: StringName = &""
+
+func validate(strict: bool) -> Error:
+	return OK
+""",
+            )
+            # 合法单行 `class_name InlineDTO extends RefCounted` 不得误报
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/inline_dto.gd",
+                FIRST_PARTY_HEADER + "class_name InlineDTO extends RefCounted\n",
+            )
+            # 测试多行 func + 带括号默认参数 Callable() + static var + 三引号转义 + 反斜杠续行 + 嵌套注解
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/bad_contract.gd",
+                FIRST_PARTY_HEADER
+                + '''extends RefCounted
+const ESC := """hello \\""" world"""
+@export_custom(0, "", int(0)) var annotated_bad: Callable
+func \\
+	backslash_bad(cb: Callable = Callable()) -> Object:
+	return null
+''',
+            )
+            # 测试 or"escape \"" 词法器不脱轨、单行 class_name extends 跨层继承、res://./ 与 ../ 穿越
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/save_service.gd",
+                FIRST_PARTY_HEADER
+                + '''class_name EvilCore extends World2DPlayer
+const TRAVERSE = preload("res://addons/starweave/engine/contracts/../modules/world_2d/player.gd")
+const DOT_RES = preload("res://./addons/phantom_camera/scripts/cam.gd")
+const REL_BAD = preload("../../modules/world_2d/player.gd")
+func lex_probe(v: Variant) -> Variant:
+	var _x = v or"escape \\""
+	var illegal_node: Node2D
+	# "
+	return _x
+''',
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/world_2d/player.gd",
+                FIRST_PARTY_HEADER + "class_name World2DPlayer\nextends Node2D\n",
+            )
+            _write_text(root, "addons/phantom_camera/scripts/cam.gd", "extends Node2D\n")
+            _write_text(
+                root,
+                "addons/starweave/engine/adapters/phantom_camera_adapter.gd",
+                FIRST_PARTY_HEADER
+                + 'extends RefCounted\nconst EXT = preload("res://addons/phantom_camera/scripts/cam.gd")\n',
+            )
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            bad_contract_msgs = [f.message for f in findings if f.path.endswith("bad_contract.gd")]
+            save_rules = {f.rule_id for f in findings if f.path.endswith("save_service.gd")}
+            self.assertTrue(any("annotated_bad" in m for m in bad_contract_msgs), bad_contract_msgs)
+            self.assertTrue(any("backslash_bad" in m for m in bad_contract_msgs), bad_contract_msgs)
+            self.assertIn("ARCH-001", save_rules, findings)
+            self.assertIn("ARCH-002", save_rules, findings)
+            self.assertFalse(any(f.path.endswith("save_dto.gd") for f in findings))
+            self.assertFalse(any(f.path.endswith("inline_dto.gd") for f in findings))
+            self.assertFalse(any(f.path.endswith("phantom_camera_adapter.gd") for f in findings))
+
+    def test_arch_round3_raw_string_escape_semicolons_annotations_triple_slash_and_multiline_preload(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/world_2d/annotated_cls.gd",
+                FIRST_PARTY_HEADER + "@tool class_name AnnotatedWorld2D\nextends Node2D\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/semi_bad.gd",
+                FIRST_PARTY_HEADER + "extends RefCounted; var sneaky_cb: Callable\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/round3_evasive.gd",
+                FIRST_PARTY_HEADER
+                + '''@tool extends "../../modules/world_2d/annotated_cls.gd"
+const MULTILINE_REL = preload(
+	"../../modules/world_2d/annotated_cls.gd"
+)
+const TRIPLE_SLASH = "res:///etc/passwd"
+func raw_escape_probe() -> void:
+	var _s := r"\\""
+	var _leak: Node2D
+	var _ref: AnnotatedWorld2D
+''',
+            )
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            semi_msgs = [f.message for f in findings if f.path.endswith("semi_bad.gd")]
+            evasive_findings = [f for f in findings if f.path.endswith("round3_evasive.gd")]
+            evasive_rules = {f.rule_id for f in evasive_findings}
+            evasive_msgs = "\n".join(f.message for f in evasive_findings)
+            self.assertTrue(any("sneaky_cb" in m for m in semi_msgs), semi_msgs)
+            self.assertIn("ARCH-001", evasive_rules, evasive_findings)
+            self.assertIn("ARCH-002", evasive_rules, evasive_findings)
+            self.assertIn("ARCH-004", evasive_rules, evasive_findings)
+            self.assertIn("AnnotatedWorld2D", evasive_msgs)
+            self.assertIn("前导斜杠", evasive_msgs)
+
+            # G4-05: raw string / 三引号 / 反斜杠续行 / 多参数 ResourceLoader.load 相对路径均须拦截
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/round4_rel_evasive.gd",
+                FIRST_PARTY_HEADER
+                + '''extends \\
+	"../../modules/world_2d/annotated_cls.gd"
+const P_RAW = preload(r"../../modules/world_2d/annotated_cls.gd")
+const P_TRI = preload("""../../modules/world_2d/annotated_cls.gd""")
+func load_multi() -> Resource:
+	return ResourceLoader.load("../../modules/world_2d/missing_rel.gd", "GDScript")
+''',
+            )
+            ctx2 = build_scan_context(root)
+            r4_findings = [f for f in run_arch_contract_checks(root, ctx2.rel_files, ctx=ctx2) if f.path.endswith("round4_rel_evasive.gd")]
+            r4_arch1 = [f for f in r4_findings if f.rule_id == "ARCH-001"]
+            r4_arch4 = [f for f in r4_findings if f.rule_id == "ARCH-004"]
+            self.assertGreaterEqual(len(r4_arch1), 4, r4_findings)
+            self.assertTrue(any("missing_rel.gd" in f.message for f in r4_arch4), r4_findings)
+
+            # G5-05 & G5-07: 跨行字符串尾行空格不得击穿 ARCH-003/ARCH-001b，且 load_threaded_request/括号/& 均须捕获
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/r5_mlstr_contract.gd",
+                FIRST_PARTY_HEADER
+                + 'extends RefCounted\nvar ok: String = """\n"""; var sneaky_cb: Callable; func sneaky_fn(cb: Callable) -> Object: return null\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/world_2d/r5_hidden_cls.gd",
+                FIRST_PARTY_HEADER + 'const _M := """\n"""; class_name HiddenWorld2DR5; extends Node2D\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/r5_evasive_core.gd",
+                FIRST_PARTY_HEADER
+                + """extends RefCounted
+var _h: HiddenWorld2DR5
+func bypass() -> void:
+	ResourceLoader.load_threaded_request("../../modules/world_2d/r5_hidden_cls.gd")
+	var _a = load(("../../modules/world_2d/r5_hidden_cls.gd"))
+	var _b = load(&"../../modules/world_2d/r5_hidden_cls.gd")
+""",
+            )
+            _write_text(
+                root,
+                "tests/unit/r5_oob.gd",
+                FIRST_PARTY_HEADER + 'extends RefCounted\nconst OOB = preload("../../../outside.gd")\n',
+            )
+            ctx3 = build_scan_context(root)
+            f3 = run_arch_contract_checks(root, ctx3.rel_files, ctx=ctx3)
+            ml_msgs = [f.message for f in f3 if f.path.endswith("r5_mlstr_contract.gd")]
+            self.assertTrue(any("sneaky_cb" in m for m in ml_msgs), ml_msgs)
+            self.assertTrue(any("sneaky_fn" in m for m in ml_msgs), ml_msgs)
+            core_r5 = [f for f in f3 if f.path.endswith("r5_evasive_core.gd") and f.rule_id == "ARCH-001"]
+            self.assertGreaterEqual(len(core_r5), 4, core_r5)
+            self.assertTrue(any("HiddenWorld2DR5" in f.message for f in core_r5), core_r5)
+            oob_r5 = [f for f in f3 if f.path.endswith("r5_oob.gd") and f.rule_id == "ARCH-004"]
+            self.assertTrue(any("越出仓库根目录" in f.message for f in oob_r5), oob_r5)
+
+            # G6-06: const 路径 preload(_P)、表达式包装 load(... as String / String(...)) 与尾斜杠目录前缀均须被拦住
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/r6_const_and_dir.gd",
+                FIRST_PARTY_HEADER
+                + """extends RefCounted
+const _P := "../../modules/world_2d/r5_hidden_cls.gd"
+const _CLS = preload(_P)
+const _EXT_DIR := "res://addons/phantom_camera/"
+func f() -> Variant:
+	var _a = load("../../modules/world_2d/r5_hidden_cls.gd" as String)
+	var _b = load(String("../../modules/world_2d/r6_missing_wrapped.gd"))
+	return _a if _a else _b
+""",
+            )
+            ctx4 = build_scan_context(root)
+            f4 = [f for f in run_arch_contract_checks(root, ctx4.rel_files, ctx=ctx4) if f.path.endswith("r6_const_and_dir.gd")]
+            f4_arch1 = [f for f in f4 if f.rule_id == "ARCH-001"]
+            f4_arch4 = [f for f in f4 if f.rule_id == "ARCH-004"]
+            self.assertGreaterEqual(len(f4_arch1), 4, f4)
+            self.assertTrue(any("phantom_camera" in f.message for f in f4_arch1), f4_arch1)
+            self.assertTrue(any("r6_missing_wrapped.gd" in f.message for f in f4_arch4), f4_arch4)
+
+            # G7-02, G7-03, G7-05: \uXXXX/\UXXXXXX 转义路径、UTF-8 BOM class_name、无尾斜杠第三方/跨模块目录、括号 const
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/world_2d/bom_cls.gd",
+                "\ufeffclass_name BomWorld2D\nextends Node2D\n" + FIRST_PARTY_HEADER,
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/inventory/bag.gd",
+                FIRST_PARTY_HEADER + "extends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/root_helper.gd",
+                FIRST_PARTY_HEADER
+                + 'extends RefCounted\nconst _MOD_DIR := "res://addons/starweave/engine/core/inventory"\n',
+            )
+            _write_text(
+                root,
+                "samples/r7_dir_bypass.gd",
+                FIRST_PARTY_HEADER + 'extends Node\nconst _TP_DIR := "res://addons/phantom_camera"\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/r7_evasive.gd",
+                FIRST_PARTY_HEADER
+                + """extends RefCounted
+var _bom: BomWorld2D
+const _TP = preload("res\\u003a//addons/phantom_camera/scripts/cam\\u002egd")
+const _L3 = preload("../../modules/world_2d/bom_cls\\U00002egd")
+const _PAREN_P := ("../../modules/world_2d/r7_missing_paren.gd")
+const _PAREN_CLS = preload(_PAREN_P)
+""",
+            )
+            ctx5 = build_scan_context(root)
+            f5 = run_arch_contract_checks(root, ctx5.rel_files, ctx=ctx5)
+            f5_evasive = [f for f in f5 if f.path.endswith("r7_evasive.gd")]
+            f5_evasive_arch1 = [f for f in f5_evasive if f.rule_id == "ARCH-001"]
+            self.assertGreaterEqual(len(f5_evasive_arch1), 4, f5_evasive)
+            self.assertTrue(any("BomWorld2D" in f.message for f in f5_evasive_arch1), f5_evasive_arch1)
+            self.assertTrue(any("r7_missing_paren.gd" in f.message for f in f5_evasive if f.rule_id == "ARCH-004"), f5_evasive)
+            self.assertTrue(
+                any(f.path.endswith("r7_dir_bypass.gd") and f.rule_id == "ARCH-001" for f in f5),
+                f5,
+            )
+            self.assertTrue(
+                any(f.path.endswith("root_helper.gd") and f.rule_id == "ARCH-001" for f in f5),
+                f5,
+            )
+
+            # G8-03 & G8-04: 字符串内 `\<newline>` 折行、const 别名传递与点分属性类型 `BadAliasContract._NODE` 拦截
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/bad_alias_contract.gd",
+                FIRST_PARTY_HEADER
+                + "class_name BadAliasContract\nextends RefCounted\nconst _NODE = Node\nvar illegal_node: BadAliasContract._NODE\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/r8_cont_and_alias.gd",
+                FIRST_PARTY_HEADER
+                + 'extends "../../modules/world_2d/bom_cls\\\n.gd"\n'
+                + 'const _A := "../../modules/world_2d/r8_missing_cont\\\n.gd"\n'
+                + "const _B := _A\n"
+                + "const _C = preload(_B)\n",
+            )
+            ctx6 = build_scan_context(root)
+            f6 = run_arch_contract_checks(root, ctx6.rel_files, ctx=ctx6)
+            self.assertTrue(
+                any(f.path.endswith("bad_alias_contract.gd") and f.rule_id == "ARCH-003" and "illegal_node" in f.message for f in f6),
+                f6,
+            )
+            f6_r8 = [f for f in f6 if f.path.endswith("r8_cont_and_alias.gd")]
+            self.assertGreaterEqual(len([f for f in f6_r8 if f.rule_id == "ARCH-001"]), 2, f6_r8)
+            self.assertTrue(any(f.rule_id == "ARCH-004" and "r8_missing_cont.gd" in f.message for f in f6_r8), f6_r8)
+
+            # G9-04 & G9-06: const 反斜杠续行/局部同名遮蔽/多字面量三元常量表达式拦截；Godot 4.8 @abstract func 合法放行且非法返回类型仍拦截
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/r9_abstract_ok.gd",
+                FIRST_PARTY_HEADER
+                + "@abstract\nclass_name R9AbstractOkContract\nextends RefCounted\n\n"
+                + "@abstract func execute(ctx: RefCounted) -> Error\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/contracts/r9_abstract_bad.gd",
+                FIRST_PARTY_HEADER
+                + "@abstract\nclass_name R9AbstractBadContract\nextends RefCounted\n\n"
+                + "@abstract func bad_ret(ctx: RefCounted) -> Object\n"
+                + "@abstract func no_ret(ctx: RefCounted)\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/save/r9_const_bypasses.gd",
+                FIRST_PARTY_HEADER
+                + "extends RefCounted\n"
+                + 'const \\\n\t_P_CONT := "../../modules/world_2d/bom_cls.gd"\n'
+                + 'const _P_SHADOW := "../../modules/world_2d/bom_cls.gd"\n'
+                + 'const _P_TERNARY := ("x" if false else "../../modules/world_2d/r9_missing_ternary.gd")\n'
+                + 'const _P_ALIAS_SRC := "../../modules/world_2d/bom_cls.gd"\n'
+                + 'const _P_MIXED := (_P_ALIAS_SRC if true else "x")\n'
+                + "const _C1 = preload(_P_CONT)\n"
+                + "const _C2 = preload(_P_SHADOW)\n"
+                + "const _C3 = preload(_P_TERNARY)\n"
+                + "const _C4 = preload(_P_MIXED)\n"
+                + "func _mask() -> void:\n"
+                + '\tconst _P_SHADOW := "benign"\n',
+            )
+            ctx7 = build_scan_context(root)
+            f7 = run_arch_contract_checks(root, ctx7.rel_files, ctx=ctx7)
+            self.assertFalse(any(f.path.endswith("r9_abstract_ok.gd") for f in f7), f7)
+            f7_abs_bad = [f for f in f7 if f.path.endswith("r9_abstract_bad.gd") and f.rule_id == "ARCH-003"]
+            self.assertEqual(len(f7_abs_bad), 2, f7_abs_bad)
+            f7_const = [f for f in f7 if f.path.endswith("r9_const_bypasses.gd")]
+            self.assertGreaterEqual(len([f for f in f7_const if f.rule_id == "ARCH-001"]), 4, f7_const)
+            self.assertTrue(any(f.rule_id == "ARCH-004" and "r9_missing_ternary.gd" in f.message for f in f7_const), f7_const)
+
+            # G10-06: 动态拼接裸扩展名 `.gd` / `.tres` 不得误报 ARCH-004 悬空相对脚本路径
+            _write_text(
+                root,
+                "addons/starweave/engine/kernel/r10_ext_loader.gd",
+                FIRST_PARTY_HEADER
+                + 'extends RefCounted\nconst EXT := ".gd"\nfunc load_stem(base_path: String) -> Resource:\n'
+                + '\tvar _a = load(base_path + ".tres")\n\treturn load(base_path + EXT)\n',
+            )
+            ctx8 = build_scan_context(root)
+            f8_ext = [f for f in run_arch_contract_checks(root, ctx8.rel_files, ctx=ctx8) if f.path.endswith("r10_ext_loader.gd")]
+            self.assertEqual(f8_ext, [], f8_ext)
+
+
+class TestAntipatternRules(unittest.TestCase):
+    def test_all_eight_antipatterns_plus_paren_wrap_stringname_and_scinot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/bad_battle.gd",
+                FIRST_PARTY_HEADER
+                + """extends Node2D
+
+var hp: int = 20:
+	set(v):
+		var _wrap := (
+0
+		)
+		await get_tree().process_frame
+		hp = v
+
+var arena_col: CollisionShape2D
+
+@warning_ignore("unused_parameter") func _process(delta: float) -> void:
+	var _wrap2 := (
+0
+	)
+	var _cont := \
+0
+	var fps := Engine.get_frames_per_second()
+	var _t = get_tree().create_timer(1e-2)
+	var nodes = get_tree().get_nodes_in_group("enemies")
+	move_and_slide()
+	if &"HurtBox" == area.name:
+		pass
+	var light := PointLight2D.new()
+	arena_col.scale = Vector2(2.0, 1.0)
+	$CollisionShape2D.scale.x = 0.5
+""",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/world_2d/clean_mover.gd",
+                FIRST_PARTY_HEADER
+                + """extends CharacterBody2D
+# 注释里提到 get_nodes_in_group() / move_and_slide() / PointLight2D 不应误报
+const DOC := "禁止 create_timer(0.01) 和 Engine.get_frames_per_second()"
+
+func _physics_process(_delta: float) -> void:
+	move_and_slide()
+""",
+            )
+            ctx = build_scan_context(root)
+            findings = run_antipattern_checks(root, ctx.rel_files, ctx=ctx)
+            rule_ids = {f.rule_id for f in findings}
+            for idx in range(1, 9):
+                self.assertIn(f"ANTI-00{idx}", rule_ids, f"缺少反模式规则 ANTI-00{idx}")
+            self.assertFalse(any(f.path.endswith("clean_mover.gd") for f in findings))
+
+    def test_antipatterns_round3_logical_statement_bypasses_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r3_evasive.gd",
+                FIRST_PARTY_HEADER
+                + """extends CharacterBody2D
+
+var one_line_hp: int = 20: set(v): await get_tree().process_frame
+
+var wrap_hp: int = 10:
+	set(
+		v
+	):
+		await get_tree().process_frame
+
+@warning_ignore(
+	"unused_parameter"
+) func \\
+	_process(delta: float) -> void:
+	move_and_slide()
+""",
+            )
+            ctx = build_scan_context(root)
+            findings = run_antipattern_checks(root, ctx.rel_files, ctx=ctx)
+            anti1 = [f for f in findings if f.rule_id == "ANTI-001"]
+            anti5 = [f for f in findings if f.rule_id == "ANTI-005"]
+            self.assertEqual(len(anti1), 2, findings)
+            self.assertEqual(len(anti5), 1, findings)
+
+            # G4-06: 同逻辑行顶层分号前置声明不得绕过 ANTI-001 / ANTI-005 / ANTI-008
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r4_semicolon.gd",
+                FIRST_PARTY_HEADER
+                + """extends CharacterBody2D
+var hp: int = 20: set = _set_hp
+var _d := 0; func _set_hp(v: int) -> void:
+	await get_tree().process_frame
+const _C := 0; var hp2: int = 10: set(v): await get_tree().process_frame
+var _e := 0; func _process(_delta: float) -> void:
+	move_and_slide()
+	$CollisionShape2D.scale = Vector2(2.0, 2.0)
+""",
+            )
+            ctx2 = build_scan_context(root)
+            f2 = [f for f in run_antipattern_checks(root, ctx2.rel_files, ctx=ctx2) if f.path.endswith("r4_semicolon.gd")]
+            self.assertEqual(len([f for f in f2 if f.rule_id == "ANTI-001"]), 2, f2)
+            self.assertEqual(len([f for f in f2 if f.rule_id == "ANTI-005"]), 1, f2)
+            self.assertEqual(len([f for f in f2 if f.rule_id == "ANTI-008"]), 1, f2)
+
+            # G5-05 & G5-06: 跨行字符串尾行缩进、Unicode \u2028 分隔符与 CRLF 跨行字符串均不得击穿 ANTI-001/005/006/008
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r5_mlstr_u2028.gd",
+                FIRST_PARTY_HEADER
+                + 'extends CharacterBody2D\n'
+                + 'var hp: int = 20: set = _set_hp\n'
+                + 'const _PAD := "\u2028\u2028\u2028\u2028"\n'
+                + 'const _M := """\nabcd"""; func _set_hp(v: int) -> void:\n'
+                + '\tawait get_tree().process_frame\n'
+                + 'const _N := """\nabcd"""; func _process(_delta: float) -> void:\n'
+                + '\tmove_and_slide()\n'
+                + '\t$CollisionShape2D.scale = Vector2(2.0, 2.0)\n'
+                + 'var hp2: int = 10:\n'
+                + '\tset(v):\n'
+                + '\t\tvar _s := "a\nb" + "c"\n'
+                + '\t\tawait get_tree().process_frame\n'
+                + 'func _on_area_entered(area: Area2D) -> void:\n'
+                + '\tif area.name == "HurtBox":\n'
+                + '\t\tpass\n',
+            )
+            crlf_path = root / "addons" / "starweave" / "engine" / "modules" / "battle_ut" / "r5_crlf.gd"
+            crlf_path.write_bytes(
+                (
+                    FIRST_PARTY_HEADER
+                    + 'extends Area2D\r\n'
+                    + 'func check(area: Area2D) -> void:\r\n'
+                    + '\tif (\r\n'
+                    + '\t\t"""a\r\nb""" != "" and\r\n'
+                    + '\t\tarea.name == "HurtBox"\r\n'
+                    + '\t):\r\n'
+                    + '\t\tpass\r\n'
+                ).encode("utf-8")
+            )
+            ctx3 = build_scan_context(root)
+            f3 = run_antipattern_checks(root, ctx3.rel_files, ctx=ctx3)
+            u_f = [f for f in f3 if f.path.endswith("r5_mlstr_u2028.gd")]
+            crlf_f = [f for f in f3 if f.path.endswith("r5_crlf.gd")]
+            self.assertEqual(len([f for f in u_f if f.rule_id == "ANTI-001"]), 2, u_f)
+            self.assertEqual(len([f for f in u_f if f.rule_id == "ANTI-005"]), 1, u_f)
+            self.assertEqual(len([f for f in u_f if f.rule_id == "ANTI-006"]), 1, u_f)
+            self.assertEqual(len([f for f in u_f if f.rule_id == "ANTI-008"]), 1, u_f)
+            self.assertEqual(len([f for f in crlf_f if f.rule_id == "ANTI-006"]), 1, crlf_f)
+
+            # G6-08: create_timer 括号/下划线数字拦截与乘法表达式不误报；raw/三引号/containsn/to_upper hurtbox 拦截
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r6_anti.gd",
+                FIRST_PARTY_HEADER
+                + '''extends Area2D
+func check(area: Area2D) -> void:
+	var _t1 = get_tree().create_timer((0.01))
+	var _t2 = get_tree().create_timer(1_0e-4)
+	var _ok = get_tree().create_timer(0.01 * 100.0)
+	var _ok2 = get_tree().create_timer((0.01) * (100.0))
+	if area.name == r"HurtBox":
+		pass
+	if area.name == """HurtBox""":
+		pass
+	if area.name.containsn("hurtbox"):
+		pass
+	if area.name.to_upper() == "HURTBOX":
+		pass
+''',
+            )
+            ctx4 = build_scan_context(root)
+            f4 = [f for f in run_antipattern_checks(root, ctx4.rel_files, ctx=ctx4) if f.path.endswith("r6_anti.gd")]
+            self.assertEqual(len([f for f in f4 if f.rule_id == "ANTI-002"]), 2, f4)
+            self.assertEqual(len([f for f in f4 if f.rule_id == "ANTI-006"]), 4, f4)
+
+            # G7-02, G7-03, G7-04, G7-08: UTF-8 BOM 首行、\uXXXX hurtbox、具名 Lambda 不覆写外层作用域、引号节点路径与 set_scale()
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r7_bom_anti.gd",
+                "\ufeffvar hp: int = 20: set(v): await get_tree().process_frame\n" + FIRST_PARTY_HEADER,
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r7_lambda_and_scale.gd",
+                FIRST_PARTY_HEADER
+                + """extends CharacterBody2D
+var hp: int = 20:
+	set(v):
+		func _reset(): pass
+		await get_tree().process_frame
+		hp = v
+var hp2: int = 20: set = _set_hp2
+func _set_hp2(v: int) -> void:
+	func _reset(): pass
+	await get_tree().process_frame
+	hp2 = v
+func _process(_delta: float) -> void:
+	func _reset(): pass
+	move_and_slide()
+	if area.name == "Hurt\\u0042ox":
+		pass
+	$"CollisionShape2D".scale = Vector2(2.0, 2.0)
+	%"CollisionShape2D".scale.x = 0.5
+	$"Collision\\u0053hape2D".set_scale(Vector2(2.0, 2.0))
+""",
+            )
+            ctx5 = build_scan_context(root)
+            f5 = run_antipattern_checks(root, ctx5.rel_files, ctx=ctx5)
+            f5_bom = [f for f in f5 if f.path.endswith("r7_bom_anti.gd")]
+            f5_lam = [f for f in f5 if f.path.endswith("r7_lambda_and_scale.gd")]
+            self.assertEqual(len([f for f in f5_bom if f.rule_id == "ANTI-001"]), 1, f5_bom)
+            self.assertEqual(len([f for f in f5_lam if f.rule_id == "ANTI-001"]), 2, f5_lam)
+            self.assertEqual(len([f for f in f5_lam if f.rule_id == "ANTI-005"]), 1, f5_lam)
+            self.assertEqual(len([f for f in f5_lam if f.rule_id == "ANTI-006"]), 1, f5_lam)
+            self.assertEqual(len([f for f in f5_lam if f.rule_id == "ANTI-008"]), 3, f5_lam)
+
+            # G8-03 & G8-05: 字符串 `\<newline>` 折行 + get_name() / get_node() / global_scale / set_global_scale / apply_scale
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r8_anti.gd",
+                FIRST_PARTY_HEADER
+                + 'extends CharacterBody2D\n'
+                + 'var arena_col: CollisionShape2D\n'
+                + 'func _process(_delta: float) -> void:\n'
+                + '\tif area.name == "Hurt\\\nBox":\n'
+                + '\t\tpass\n'
+                + '\tif area.get_name() == "HurtBox":\n'
+                + '\t\tpass\n'
+                + '\t$"Collision\\\nShape2D".scale = Vector2(2.0, 2.0)\n'
+                + '\tget_node("CollisionShape2D").scale = Vector2(2.0, 2.0)\n'
+                + '\tarena_col.global_scale = Vector2(2.0, 2.0)\n'
+                + '\tarena_col.set_global_scale(Vector2(2.0, 2.0))\n'
+                + '\tarena_col.apply_scale(Vector2(1.01, 1.0))\n',
+            )
+            ctx6 = build_scan_context(root)
+            f6 = [f for f in run_antipattern_checks(root, ctx6.rel_files, ctx=ctx6) if f.path.endswith("r8_anti.gd")]
+            self.assertEqual(len([f for f in f6 if f.rule_id == "ANTI-006"]), 2, f6)
+            self.assertEqual(len([f for f in f6 if f.rule_id == "ANTI-008"]), 5, f6)
+
+            # G9-05: 以字符串字面量结尾的说明/日志语句不得误触发 ANTI-006 或 ANTI-008
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r9_clean_docs.gd",
+                FIRST_PARTY_HEADER
+                + "extends Node2D\n"
+                + "const DOC := '请勿使用 area.name == \"HurtBox\" 判断受击盒'\n"
+                + "func _process(_delta: float) -> void:\n"
+                + '\tvar _hint := "请勿每帧执行 $CollisionShape2D.scale = Vector2.ONE"\n'
+                + '\tvar _hint2 := "禁止 get_node(\'CollisionShape2D\').scale = Vector2.ONE"\n',
+            )
+            ctx7 = build_scan_context(root)
+            f7_clean = [f for f in run_antipattern_checks(root, ctx7.rel_files, ctx=ctx7) if f.path.endswith("r9_clean_docs.gd")]
+            self.assertEqual(f7_clean, [], f7_clean)
+
+            # G10-03: String(area.name)/str()/括号包装/空白 to_lower( )/findn 必须被 ANTI-006 拦截，跨 and 条件零误报，长重复行严格 O(L)
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r10_anti006.gd",
+                FIRST_PARTY_HEADER
+                + "extends Area2D\n"
+                + "func check(area: Area2D, allowed_tags: Array) -> void:\n"
+                + '\tif String(area.name) == "HurtBox": pass\n'
+                + '\tif String(area.name).to_lower() == "hurtbox": pass\n'
+                + '\tif String(area.name).containsn("hurtbox"): pass\n'
+                + '\tif str(area.name) == "HurtBox": pass\n'
+                + '\tif (area.name) == "HurtBox": pass\n'
+                + '\tif area.name.to_lower( ) == "hurtbox": pass\n'
+                + '\tif String(area.name).findn("hurtbox") != -1: pass\n'
+                + '\tif "hurtbox" in allowed_tags and area.name != "": pass\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/modules/battle_ut/r10_anti006_redos.gd",
+                FIRST_PARTY_HEADER
+                + "extends RefCounted\n"
+                + 'const _ARR := [' + ', '.join('"hurtbox" == "a"' for _ in range(3000)) + ']\n',
+            )
+            t0 = time.monotonic()
+            ctx8 = build_scan_context(root)
+            f8 = run_antipattern_checks(root, ctx8.rel_files, ctx=ctx8)
+            self.assertLess(time.monotonic() - t0, 1.0, "ANTI-006 正则发生 O(L^2) 回溯")
+            f8_anti = [f for f in f8 if f.path.endswith("r10_anti006.gd") and f.rule_id == "ANTI-006"]
+            self.assertEqual(len(f8_anti), 7, f8_anti)
+            self.assertFalse(any(f.path.endswith("r10_anti006_redos.gd") for f in f8), f8)
+
+
+class TestCommitMessageAndHooksIntegration(unittest.TestCase):
+    def test_commit_msg_scissors_and_fake_merge_bypasses_blocked(self) -> None:
+        coauthor_msg = "feat(kernel): 支持按名称选择策略\n\n原因与影响：允许在启动时登记候选。\n\nCo-authored-by: Antigravity <noreply@google.com>\n"
         self.assertEqual(validate_commit_message(coauthor_msg), [])
         self.assertNotEqual(validate_commit_message("update something\n"), [])
         self.assertNotEqual(validate_commit_message("feat(kernel): english only title\n"), [])
         self.assertNotEqual(validate_commit_message("feat(kernel): " + "长" * 95 + "\n"), [])
-        bad_body = "feat(guard): 测试\n\n" + "gh" + "p_" + "Z9y8X7w6V5u4T3s2R1q0P9o8"
-        self.assertTrue(any(f.rule_id == "SEC-001" for f in validate_commit_message(bad_body)))
 
-    def test_commit_msg_hook_binary_exit_codes(self) -> None:
-        hook = ROOT / "tools" / "repo_maintenance_hooks" / "commit-msg"
-        with tempfile.TemporaryDirectory() as tmp:
-            ok_file = _write_text(Path(tmp), "ok.msg", "docs(guard): 验证提交钩子正常放行\n")
-            bad_file = _write_text(Path(tmp), "bad.msg", "bad commit title without type\n")
-            p_ok = subprocess.run([sys.executable, str(hook), str(ok_file)], capture_output=True, text=True)
-            p_bad = subprocess.run([sys.executable, str(hook), str(bad_file)], capture_output=True, text=True)
-            self.assertEqual(p_ok.returncode, 0, p_ok.stderr)
-            self.assertNotEqual(p_bad.returncode, 0)
+        # G-03: 非真实 merge 提交不得借 Merge 前缀绕过 CMT-001
+        self.assertNotEqual(validate_commit_message("Merge branch 'fake'\n", allow_merge_subject=False), [])
+        self.assertEqual(validate_commit_message("Merge branch 'real'\n", allow_merge_subject=True), [])
+
+        # G-03 & G2-4: 伪造剪刀线（含伪造 diff --git）与 # 注释行夹带密钥均必须拦截；真实 git commit -v 匹配 diff 才截断
+        scissors_forged_diff = (
+            "feat(guard): 正常标题\n\n"
+            "# ------------------------ >8 ------------------------\n"
+            "diff --git a/x b/x\n"
+            + "gh" + "p_" + "Z9y8X7w6V5u4T3s2R1q0P9o8\n"
+        )
+        hash_leak = "feat(guard): 正常标题\n\n# " + "gh" + "p_" + "Z9y8X7w6V5u4T3s2R1q0P9o8\n"
+        self.assertTrue(
+            any(
+                f.rule_id == "SEC-001"
+                for f in validate_commit_message(scissors_forged_diff, strip_git_comments=True, expected_cached_diff="diff --git a/real b/real\n+clean\n")
+            )
+        )
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in validate_commit_message(scissors_forged_diff, strip_git_comments=False)))
+        self.assertTrue(any(f.rule_id == "SEC-001" for f in validate_commit_message(hash_leak, strip_git_comments=True)))
+
+        # 真实 git commit -v 含 >25 行注释清单 + 精确匹配 diff 必须被正确截断放行
+        real_diff = "diff --git a/tests/fixtures/f.txt b/tests/fixtures/f.txt\n+tok=" + "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1L2\n"
+        real_verbose_msg = (
+            "test(fixtures): 更新公开测试夹具\n\n"
+            "# ------------------------ >8 ------------------------\n"
+            + "".join(f"#\tmodified:   file_{i}.txt\n" for i in range(25))
+            + real_diff
+        )
+        self.assertEqual(
+            validate_commit_message(real_verbose_msg, strip_git_comments=True, expected_cached_diff=real_diff),
+            [],
+        )
+
+        # R3-02: 剪刀线与真实 diff 之间的 `#` 注释行夹带密钥必须被拦截（即使后方 diff 完全匹配）
+        header_injected_msg = (
+            "test(fixtures): 更新公开测试夹具\n\n"
+            "# ------------------------ >8 ------------------------\n"
+            "# " + "gh" + "p_" + "Z9y8X7w6V5u4T3s2R1q0P9o8\n"
+            + real_diff
+        )
+        self.assertTrue(
+            any(
+                f.rule_id == "SEC-001"
+                for f in validate_commit_message(
+                    header_injected_msg,
+                    strip_git_comments=True,
+                    expected_cached_diffs=[real_diff],
+                )
+            )
+        )
+
+        # G6-04: 提交标题含 \u2028 超长绕过及注释行 \u2028 伪装合法标题均须拦截
+        u2028_long_subj = "feat(kernel): 合法短标题\u2028" + "A" * 120 + "\n"
+        self.assertTrue(any(f.rule_id == "CMT-001" for f in validate_commit_message(u2028_long_subj)))
+        u2028_comment_spoof = "# note\u2028feat(kernel): 伪装合法\nWIP bad english title\n"
+        self.assertTrue(
+            any(f.rule_id == "CMT-001" for f in validate_commit_message(u2028_comment_spoof, strip_git_comments=True))
+        )
+
+    def test_pre_commit_and_pre_push_real_git_adversarial_cases(self) -> None:
+        """真实临时 Git 仓库端到端验证：index/工作区撕裂、工作区白名单污染、Evil Merge 与 Typechange T。"""
+        with tempfile.TemporaryDirectory(prefix="hook_test_") as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            bare = tmp_path / "remote.git"
+
+            # 复制最小合法骨架（不含 .git/.godot/__pycache__）
+            shutil.copytree(
+                ROOT,
+                repo,
+                ignore=shutil.ignore_patterns(".git", ".godot", "__pycache__", "*.pyc"),
+            )
+
+            def git(args: list[str], cwd: Path = repo, expect_ok: bool = True) -> subprocess.CompletedProcess[str]:
+                proc = subprocess.run(
+                    ["git", *args],
+                    cwd=str(cwd),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+                if expect_ok and proc.returncode != 0:
+                    self.fail(f"git {' '.join(args)} 失败:\n{proc.stdout}\n{proc.stderr}")
+                return proc
+
+            git(["init", "--bare", str(bare)], cwd=tmp_path)
+            git(["init", "-b", "main"])
+            git(["config", "user.name", "Tester"])
+            git(["config", "user.email", "tester@example.com"])
+            git(["config", "commit.gpgsign", "false"])
+            git(["remote", "add", "origin", str(bare)])
+            subprocess.run([sys.executable, "tools/setup_repo.py"], cwd=str(repo), check=True, capture_output=True)
+
+            git(["add", "-A"])
+            git(["commit", "-m", "chore(guard): 初始化钩子对抗测试基准"])
+            git(["push", "-u", "origin", "main"])
+
+            # 1. G-01: 暂存区放违规代码（缺许可头），工作区改回合规后 commit -> pre-commit 必须拦截暂存区快照！
+            probe = repo / "addons" / "starweave" / "engine" / "kernel" / "split_probe.gd"
+            probe.write_text("extends RefCounted\n", encoding="utf-8")
+            git(["add", str(probe.relative_to(repo))])
+            probe.write_text(FIRST_PARTY_HEADER + "extends RefCounted\n", encoding="utf-8")
+            p_split = git(["commit", "-m", "feat(kernel): 尝试暂存区撕裂绕过"], expect_ok=False)
+            self.assertNotEqual(p_split.returncode, 0, "暂存区违规但工作区合规时 pre-commit 必须阻断")
+            git(["reset", "--", str(probe.relative_to(repo))])
+            probe.unlink()
+
+            # 2. G-01: 工作区偷偷修改白名单（不暂存），尝试提交含密钥的夹具 -> 必须阻断！
+            leak_fix = repo / "tests" / "fixtures" / "sneaky_leak.txt"
+            leak_fix.write_text("tok = " + "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1L2\n", encoding="utf-8")
+            leak_sha = hashlib.sha256(leak_fix.read_bytes()).hexdigest()
+            allow_path = repo / ".repo-security-allowlist.json"
+            orig_allow = allow_path.read_text(encoding="utf-8")
+            allow_path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": 1,
+                        "entries": [{"path": "tests/fixtures/sneaky_leak.txt", "sha256": leak_sha, "reason": "未暂存伪造"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            git(["add", "tests/fixtures/sneaky_leak.txt"])
+            p_unstage_allow = git(["commit", "-m", "test(fixtures): 尝试工作区白名单污染"], expect_ok=False)
+            self.assertNotEqual(p_unstage_allow.returncode, 0, "未暂存的工作区白名单不得放行暂存区密钥")
+            git(["reset", "--", "tests/fixtures/sneaky_leak.txt"])
+            leak_fix.unlink()
+            allow_path.write_text(orig_allow, encoding="utf-8")
+
+            # 3. G-02: Evil Merge（--no-verify 合并提交中夹带密钥）-> pre-push 必须阻断！
+            git(["checkout", "-b", "side"])
+            _write_text(repo, "docs/side_ok.md", "# 正常分支变更\n")
+            git(["add", "docs/side_ok.md"])
+            git(["commit", "-m", "docs(guard): 正常分支提交"])
+            git(["checkout", "main"])
+            _write_text(repo, "docs/main_ok.md", "# 主干正常变更\n")
+            git(["add", "docs/main_ok.md"])
+            git(["commit", "-m", "docs(guard): 主干正常提交"])
+            git(["merge", "--no-commit", "--no-ff", "side"])
+            _write_text(repo, "docs/evil_merge.txt", "key=" + "AKIA" + "IOSFODNN7EXAMPLE\n")
+            git(["add", "docs/evil_merge.txt"])
+            git(["commit", "--no-verify", "-m", "Merge branch 'side'"])
+            p_evil = git(["push", "origin", "main"], expect_ok=False)
+            self.assertNotEqual(p_evil.returncode, 0, "Evil Merge 夹带密钥必须被 pre-push 阻断")
+            self.assertIn("SEC-001", p_evil.stderr + p_evil.stdout)
+
+            # 4. G2-3: 合法测试夹具连续演进（C1 登记 H1 -> C2 更新为 H2 并更新白名单）必须顺利通过 pre-push 历史审计
+            git(["reset", "--hard", "origin/main"])
+            fix_p = repo / "tests" / "fixtures" / "evolve.txt"
+            fix_p.write_text("tok1 = " + "gh" + "p_" + "A1b2C3d4E5f6G7h8I9j0K1L2\n", encoding="utf-8")
+            sha1 = hashlib.sha256(fix_p.read_bytes()).hexdigest()
+            allow_path.write_text(
+                json.dumps(
+                    {"schemaVersion": 1, "entries": [{"path": "tests/fixtures/evolve.txt", "sha256": sha1, "reason": "夹具 v1"}]},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            git(["add", "tests/fixtures/evolve.txt", ".repo-security-allowlist.json"])
+            git(["commit", "-m", "test(fixtures): 新增演进测试夹具第一版"])
+
+            fix_p.write_text("tok2 = " + "gh" + "p_" + "Z9y8X7w6V5u4T3s2R1q0P9o8\n", encoding="utf-8")
+            sha2 = hashlib.sha256(fix_p.read_bytes()).hexdigest()
+            allow_path.write_text(
+                json.dumps(
+                    {"schemaVersion": 1, "entries": [{"path": "tests/fixtures/evolve.txt", "sha256": sha2, "reason": "夹具 v2"}]},
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            git(["add", "tests/fixtures/evolve.txt", ".repo-security-allowlist.json"])
+            git(["commit", "-m", "test(fixtures): 更新演进测试夹具第二版"])
+            git(["push", "origin", "main"], expect_ok=True)
+
+            # 5. G2-5: 暂存 .venv/ 下违规文件不得因快照跳过目录而逃逸 pre-commit
+            venv_evil = repo / "addons" / "starweave" / "engine" / "kernel" / ".venv" / "evil.gd"
+            venv_evil.parent.mkdir(parents=True, exist_ok=True)
+            venv_evil.write_text("extends RefCounted\n", encoding="utf-8")
+            git(["add", "-f", str(venv_evil.relative_to(repo))])
+            p_venv = git(["commit", "-m", "chore(guard): 尝试在 .venv 中偷渡脚本"], expect_ok=False)
+            self.assertNotEqual(p_venv.returncode, 0, ".venv 下违规文件必须被 pre-commit 阻断")
 
 
 if __name__ == "__main__":

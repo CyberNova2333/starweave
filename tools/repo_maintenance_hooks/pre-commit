@@ -2,12 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""Git pre-commit 离线本地护栏：扫描暂存区 blob（凭证/路径/脏文件/大文件）并运行 Tier 1。"""
+"""Git pre-commit 离线本地护栏：
+严格针对暂存区索引快照（Index）执行安全扫描、符号链接阻断与全量 Tier 1 检查，
+彻底消除暂存区/工作区撕裂与未提交工作区白名单污染。
+"""
 
 from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,15 +19,24 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from checks.common import Finding, load_allowlist, run_git  # noqa: E402
+from checks.common import ALLOWLIST_REL_PATH, Finding, run_git, validate_allowlist_bytes  # noqa: E402
 from checks.security_hygiene import check_blob_security  # noqa: E402
 
 
-def _list_staged_paths(root: Path) -> list[str]:
-    """返回本次提交暂存区中新增、修改或重命名后的目标文件路径。"""
-    proc = run_git(root, ["diff", "--cached", "--name-status", "-z", "--diff-filter=ACMR"])
+def _read_staged_blob(root: Path, rel_path: str) -> bytes | None:
+    proc = run_git(root, ["show", f":0:{rel_path}"])
     if proc.returncode != 0:
-        return []
+        return None
+    return proc.stdout
+
+
+def _list_staged_paths(root: Path) -> tuple[list[str], list[Finding]]:
+    """返回本次暂存新增、修改、复制、重命名与类型变更（ACMRT）路径；失败 Fail-Closed。"""
+    proc = run_git(root, ["diff", "--cached", "--name-status", "-z", "--diff-filter=ACMRT"])
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        return [], [Finding("SEC-004", "error", ".", 0, f"git diff --cached 执行失败（Fail-Closed）：{err}")]
+
     tokens = [tok.decode("utf-8", errors="surrogateescape") for tok in proc.stdout.split(b"\x00") if tok]
     paths: list[str] = []
     idx = 0
@@ -31,7 +44,6 @@ def _list_staged_paths(root: Path) -> list[str]:
         status = tokens[idx]
         idx += 1
         if status.startswith(("R", "C")):
-            # 重命名或复制包含 old_path 与 new_path 两段
             if idx + 1 < len(tokens):
                 paths.append(tokens[idx + 1])
             idx += 2
@@ -39,44 +51,87 @@ def _list_staged_paths(root: Path) -> list[str]:
             if idx < len(tokens):
                 paths.append(tokens[idx])
             idx += 1
-    return paths
+    return paths, []
 
 
-def _read_staged_blob(root: Path, rel_path: str) -> bytes | None:
-    proc = run_git(root, ["show", f":{rel_path}"])
+def _list_index_symlinks(root: Path) -> tuple[list[str], list[Finding]]:
+    """检测整个 Git 暂存区索引中是否存在 mode 120000 符号链接。"""
+    proc = run_git(root, ["ls-files", "--stage", "-z"])
     if proc.returncode != 0:
-        return None
-    return proc.stdout
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        return [], [Finding("SEC-004", "error", ".", 0, f"git ls-files --stage 执行失败（Fail-Closed）：{err}")]
+
+    symlinks: list[str] = []
+    for raw_rec in proc.stdout.split(b"\x00"):
+        if not raw_rec:
+            continue
+        tab_idx = raw_rec.find(b"\t")
+        if tab_idx == -1:
+            continue
+        meta = raw_rec[:tab_idx].decode("ascii", errors="replace").split()
+        rel = raw_rec[tab_idx + 1 :].decode("utf-8", errors="surrogateescape")
+        if meta and meta[0] == "120000":
+            symlinks.append(rel)
+    return symlinks, []
 
 
 def main() -> int:
-    allowlist, findings = load_allowlist(ROOT)
-    staged_paths = _list_staged_paths(ROOT)
+    findings: list[Finding] = []
 
+    # 1. 从暂存区 :0:.repo-security-allowlist.json 加载白名单，绝不读取未暂存工作区版本
+    staged_allowlist_raw = _read_staged_blob(ROOT, ALLOWLIST_REL_PATH)
+    allowlist, allowlist_findings = validate_allowlist_bytes(
+        ROOT,
+        staged_allowlist_raw,
+        read_target_bytes=lambda rel: _read_staged_blob(ROOT, rel),
+    )
+    findings.extend(allowlist_findings)
+
+    # 2. 拦截暂存区中的任何符号链接（mode 120000）
+    index_symlinks, sym_findings = _list_index_symlinks(ROOT)
+    findings.extend(sym_findings)
+    for sym in index_symlinks:
+        findings.append(
+            Finding("SEC-004", "error", sym, 0, f"禁止提交符号链接：{sym}")
+        )
+
+    # 3. 逐个审计暂存区变更文件（ACMRT 含 Typechange）
+    staged_paths, diff_findings = _list_staged_paths(ROOT)
+    findings.extend(diff_findings)
+    symlink_set = set(index_symlinks)
     for rel in staged_paths:
+        if rel in symlink_set:
+            continue
         blob = _read_staged_blob(ROOT, rel)
         if blob is None:
-            findings.append(
-                Finding("SEC-004", "error", rel, 0, f"无法读取暂存区文件对象：{rel}")
-            )
+            findings.append(Finding("SEC-004", "error", rel, 0, f"无法读取暂存区文件对象 :0:{rel}"))
             continue
         findings.extend(check_blob_security(rel, blob, allowlist))
 
     if findings:
-        print("[pre-commit] 检测到暂存区安全或脏文件违规，已阻断本次提交：", file=sys.stderr)
+        print("[pre-commit] 检测到暂存区安全、符号链接或白名单违规，已阻断本次提交：", file=sys.stderr)
         for item in findings:
             print(item.format_human(), file=sys.stderr)
         return 1
 
-    # 暂存区内容无高危违规后，运行全量 Tier 1 秒级静态护栏
-    gate = subprocess.run(
-        [sys.executable, str(TOOLS_DIR / "check_all.py"), "--fast"],
-        cwd=str(ROOT),
-        check=False,
-    )
-    if gate.returncode != 0:
-        print("[pre-commit] Tier 1 静态护栏未通过，已阻断本次提交。", file=sys.stderr)
-        return gate.returncode
+    # 4. 将完整暂存区索引快照导出至隔离临时目录，对该精确快照执行 Tier 1 全量静态护栏
+    # 彻底杜绝“暂存违规代码、工作区留合规代码”的撕裂绕过与未暂存草稿误报
+    with tempfile.TemporaryDirectory(prefix="index_snapshot_") as tmp:
+        snap_prefix = str(Path(tmp)) + "/"
+        export_proc = run_git(ROOT, ["checkout-index", "--all", "--force", f"--prefix={snap_prefix}"])
+        if export_proc.returncode != 0:
+            err = export_proc.stderr.decode("utf-8", errors="replace").strip()
+            print(f"[pre-commit] 无法导出暂存区快照执行 Tier 1 校验（Fail-Closed）：{err}", file=sys.stderr)
+            return 1
+
+        gate = subprocess.run(
+            [sys.executable, str(TOOLS_DIR / "check_all.py"), "--fast", "--snapshot-mode", "--root", tmp],
+            cwd=str(ROOT),
+            check=False,
+        )
+        if gate.returncode != 0:
+            print("[pre-commit] 暂存区快照未通过 Tier 1 静态护栏，已阻断本次提交。", file=sys.stderr)
+            return gate.returncode
 
     return 0
 

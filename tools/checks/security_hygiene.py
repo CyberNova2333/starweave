@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""规则组 A（SEC-001 ~ SEC-006）：安全凭证、本机路径、隐私卫生、Godot 脏文件与大文件拦截。"""
+"""规则组 A（SEC-001 ~ SEC-006）：安全凭证、本机路径、隐私卫生、Godot 脏文件、符号链接与大文件拦截。"""
 
 from __future__ import annotations
 
@@ -11,14 +11,16 @@ from pathlib import Path
 from .common import (
     MAX_FILE_SIZE_BYTES,
     Finding,
-    is_probably_binary,
+    RepoScanContext,
+    decode_text_views_for_security_scan,
+    is_third_party_addon_file,
     iter_lines_numbered,
     load_allowlist,
     sha256_bytes,
 )
 
 # 通过拼接构造敏感模式，避免静态规则文件自身误触发扫描
-_PEM_HEADER_RE = re.compile(r"-----" + r"BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY" + r"-----")
+_PEM_HEADER_RE = re.compile(r"-----" + r"BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?" + r"-----")
 _GH_TOKEN_RE = re.compile(
     r"\b(?:"
     + r"ghp_[A-Za-z0-9]{20,}"
@@ -29,22 +31,34 @@ _GH_TOKEN_RE = re.compile(
     + r")\b"
 )
 _AWS_KEY_RE = re.compile(r"\bAKIA[0-9A-Z]{16}\b")
+_SECRET_KEY_NAMES = r"(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret|auth[_-]?token)"
+_PREF_SECRET_KEY = rf"(?:[A-Za-z0-9]+[_-])*{_SECRET_KEY_NAMES}"
+# 使用负向环视替代 \b，防止连字符长行（如 `a-a-a-...`）上的 O(L^2) 多项式 ReDoS
 _GENERIC_SECRET_RE = re.compile(
-    r"(?i)\b(?:api[_-]?key|secret[_-]?key|access[_-]?token|private[_-]?key|client[_-]?secret|auth[_-]?token)\b"
-    r"\s*[:=]\s*[\"']([A-Za-z0-9/+_=-]{16,})[\"']"
+    rf'(?i)(?:"{_PREF_SECRET_KEY}"|\'{_PREF_SECRET_KEY}\'|(?<![A-Za-z0-9_-]){_PREF_SECRET_KEY}(?![A-Za-z0-9_-]))'
+    r'(?:\s*:\s*[A-Za-z_][A-Za-z0-9_.\[\]]*\s*=\s*|\s*(?::=|[:=])\s*)'
+    r'(?:[rbuf&]{1,2})?(?:"""([A-Za-z0-9/+_=-]{16,})"""|\'\'\'([A-Za-z0-9/+_=-]{16,})\'\'\'|"([A-Za-z0-9/+_=-]{16,})"|\'([A-Za-z0-9/+_=-]{16,})\')'
 )
 _PLACEHOLDER_VALUE_RE = re.compile(
     r"(?i)(?:example|dummy|sample|placeholder|changeme|your[_-]|xxxx|0000|123456|test[_-]?token|fake)"
 )
 
+# 字节级高危特征（用于二进制或伪装二进制扩展名文件的兜底扫描）
+_BINARY_SECRET_PATTERNS = (
+    (re.compile(b"-----" + b"BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?" + b"-----"), "疑似 PEM/PGP 私钥块头"),
+    (re.compile(b"\\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|ghs_[A-Za-z0-9]{20,}|ghu_[A-Za-z0-9]{20,})\\b"), "疑似 GitHub 访问令牌"),
+    (re.compile(b"\\bAKIA[0-9A-Z]{16}\\b"), "疑似云平台 Access Key ID"),
+)
+
 _HOST_PATH_PATTERNS = (
     re.compile(r"(?<![A-Za-z0-9_])/" + r"home/([A-Za-z0-9._-]+)/"),
     re.compile(r"(?<![A-Za-z0-9_])/" + r"Users/([A-Za-z0-9._-]+)/"),
-    re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:\\" + r"Users\\([A-Za-z0-9._-]+)\\"),
+    re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\|/)" + r"Users(?:\\\\|\\|/)([A-Za-z0-9._-]+)(?:\\\\|\\|/)"),
 )
 _GENERIC_USERNAMES = frozenset({"user", "username", "yourname", "example", "name"})
 
-_EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+# 使用负向后顾替代 \b 避免无 @ 长行上的 O(L^2) Polynomial ReDoS
+_EMAIL_RE = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?![A-Za-z0-9._%+-])")
 _ALLOWED_EMAIL_DOMAINS = frozenset(
     {
         "users.noreply.github.com",
@@ -76,35 +90,37 @@ _SKIP_EMAIL_FILES = frozenset(
     }
 )
 
-_FORBIDDEN_DIR_PREFIXES = (".godot/", ".import/", ".mono/")
-_FORBIDDEN_EXACT_NAMES = frozenset(
+_FORBIDDEN_DIR_PREFIXES = (".godot/", ".import/", ".mono/", "__pycache__/", ".venv/", ".pytest_cache/")
+_FORBIDDEN_EXACT_NAMES_LOWER = frozenset(
     {
         "export_credentials.cfg",
         ".env",
-        ".DS_Store",
-        "Thumbs.db",
+        ".ds_store",
+        "thumbs.db",
     }
 )
-_FORBIDDEN_EXTENSIONS = (".tmp", ".pem", ".key", ".p12")
+_FORBIDDEN_KEY_PREFIXES_LOWER = ("id_ed25519", "id_rsa", "id_ecdsa", "id_dsa")
+_FORBIDDEN_EXTENSIONS = (".tmp", ".pem", ".key", ".p12", ".pfx", ".ppk", ".keystore", ".pyc", ".pyo")
 
 
 def check_forbidden_path(rel_path: str) -> Finding | None:
-    """检查路径是否属于 Godot 脏文件或高风险敏感文件（SEC-004）。"""
+    """检查路径是否属于 Godot 脏文件或高风险敏感文件（SEC-004，大小写不敏感）。"""
     norm = rel_path.replace("\\", "/")
-    name = Path(norm).name
+    lower_norm = norm.lower()
+    lower_name = Path(norm).name.lower()
 
     for prefix in _FORBIDDEN_DIR_PREFIXES:
-        if norm.startswith(prefix) or f"/{prefix}" in norm:
+        if lower_norm.startswith(prefix) or f"/{prefix}" in lower_norm:
             return Finding(
                 rule_id="SEC-004",
                 severity="error",
                 path=norm,
                 line=0,
-                message=f"禁止提交 Godot 运行/导入缓存目录文件：{norm}",
+                message=f"禁止提交运行缓存或导入目录文件：{norm}",
                 hint="请从暂存区或仓库移除缓存目录，并确保 .gitignore 生效。",
             )
 
-    if name in _FORBIDDEN_EXACT_NAMES or name.startswith(".env."):
+    if lower_name in _FORBIDDEN_EXACT_NAMES_LOWER or lower_name.startswith(".env."):
         return Finding(
             rule_id="SEC-004",
             severity="error",
@@ -114,27 +130,56 @@ def check_forbidden_path(rel_path: str) -> Finding | None:
             hint="请移除该文件；凭据类文件不得入库。",
         )
 
-    if name.startswith("id_ed25519") or name.startswith("id_rsa"):
+    if any(lower_name.startswith(pref) for pref in _FORBIDDEN_KEY_PREFIXES_LOWER):
         return Finding(
             rule_id="SEC-004",
             severity="error",
             path=norm,
             line=0,
-            message=f"禁止提交 SSH 密钥文件：{norm}",
+            message=f"禁止提交 SSH 私钥/密钥对文件：{norm}",
         )
 
-    lower_name = name.lower()
-    if any(lower_name.endswith(ext) for ext in _FORBIDDEN_EXTENSIONS) or ".tscn." in lower_name and lower_name.endswith(".tmp"):
+    if any(lower_name.endswith(ext) for ext in _FORBIDDEN_EXTENSIONS):
         return Finding(
             rule_id="SEC-004",
             severity="error",
             path=norm,
             line=0,
-            message=f"禁止提交临时或私钥扩展名文件：{norm}",
-            hint="请清理 *.tmp / *.tscn*.tmp / *.tres*.tmp / *.pem / *.key 等文件。",
+            message=f"禁止提交临时、编译缓存或私钥扩展名文件：{norm}",
+            hint="请清理 *.tmp / *.tscn*.tmp / *.tres*.tmp / *.pem / *.key / *.pfx 等文件。",
         )
 
     return None
+
+
+def scan_binary_bytes_for_secrets(raw: bytes, rel_path: str, is_allowlisted: bool = False) -> list[Finding]:
+    """对二进制或伪装二进制扩展名文件执行字节级高危密钥特征扫描（含去 NUL 视图防 UTF-16/UTF-32 逃逸）。"""
+    if is_allowlisted or not raw:
+        return []
+    findings: list[Finding] = []
+    norm = rel_path.replace("\\", "/")
+    buffers: list[bytes] = [raw]
+    if b"\x00" in raw:
+        stripped_nul = raw.replace(b"\x00", b"")
+        if stripped_nul:
+            buffers.append(stripped_nul)
+    seen_labels: set[str] = set()
+    for pat, label in _BINARY_SECRET_PATTERNS:
+        if label in seen_labels:
+            continue
+        if any(pat.search(buf) for buf in buffers):
+            seen_labels.add(label)
+            findings.append(
+                Finding(
+                    rule_id="SEC-001",
+                    severity="error",
+                    path=norm,
+                    line=0,
+                    message=f"在二进制/非文本文件中检测到{label}。",
+                    hint="严禁通过更改后缀或宽字符/二进制封装绕过私钥/令牌检查。",
+                )
+            )
+    return findings
 
 
 def scan_text_hygiene(text: str, rel_path: str, is_allowlisted: bool = False) -> list[Finding]:
@@ -144,19 +189,19 @@ def scan_text_hygiene(text: str, rel_path: str, is_allowlisted: bool = False) ->
 
     findings: list[Finding] = []
     norm = rel_path.replace("\\", "/")
-    is_third_party_addon = norm.startswith("addons/") and not norm.startswith("addons/starweave/")
+    is_third_party_addon = is_third_party_addon_file(norm)
     skip_email = norm in _SKIP_EMAIL_FILES or is_third_party_addon
 
     for lineno, line in iter_lines_numbered(text):
         # SEC-001: 私钥、Token 与高风险硬编码密钥
-        if _PEM_HEADER_RE.search(line):
+        if "PRIVATE KEY" in line and _PEM_HEADER_RE.search(line):
             findings.append(
                 Finding(
                     rule_id="SEC-001",
                     severity="error",
                     path=norm,
                     line=lineno,
-                    message="检测到疑似 PEM 私钥块头。",
+                    message="检测到疑似 PEM/PGP 私钥块头。",
                     hint="立即移除私钥材料；若为公开测试夹具请勿使用真实私钥头。",
                 )
             )
@@ -171,7 +216,7 @@ def scan_text_hygiene(text: str, rel_path: str, is_allowlisted: bool = False) ->
                     hint="立即移除令牌并评估吊销。",
                 )
             )
-        if _AWS_KEY_RE.search(line):
+        if "AKIA" in line and _AWS_KEY_RE.search(line):
             findings.append(
                 Finding(
                     rule_id="SEC-001",
@@ -181,37 +226,39 @@ def scan_text_hygiene(text: str, rel_path: str, is_allowlisted: bool = False) ->
                     message="检测到疑似云平台 Access Key ID。",
                 )
             )
-        for match in _GENERIC_SECRET_RE.finditer(line):
-            secret_val = match.group(1)
-            if not _PLACEHOLDER_VALUE_RE.search(secret_val):
-                findings.append(
-                    Finding(
-                        rule_id="SEC-001",
-                        severity="error",
-                        path=norm,
-                        line=lineno,
-                        message="检测到疑似硬编码密钥或访问令牌赋值。",
-                        hint="请改为环境变量注入，严禁硬编码真实密钥。",
+        low_line = line.lower()
+        if "key" in low_line or "token" in low_line or "secret" in low_line:
+            for match in _GENERIC_SECRET_RE.finditer(line):
+                secret_val = match.group(1) or match.group(2) or match.group(3) or match.group(4) or ""
+                if secret_val and not _PLACEHOLDER_VALUE_RE.search(secret_val):
+                    findings.append(
+                        Finding(
+                            rule_id="SEC-001",
+                            severity="error",
+                            path=norm,
+                            line=lineno,
+                            message="检测到疑似硬编码密钥或访问令牌赋值。",
+                            hint="请改为环境变量注入，严禁硬编码真实密钥。",
+                        )
                     )
-                )
 
-        # SEC-002: 本机绝对路径
+        # SEC-002: 本机绝对路径（遍历整行全部匹配，防止前置泛型占位遮蔽后方真实路径）
         for pattern in _HOST_PATH_PATTERNS:
-            m = pattern.search(line)
-            if m and m.group(1).lower() not in _GENERIC_USERNAMES:
-                findings.append(
-                    Finding(
-                        rule_id="SEC-002",
-                        severity="error",
-                        path=norm,
-                        line=lineno,
-                        message=f"检测到本机用户目录绝对路径片段：{m.group(0)}",
-                        hint="请改为仓库相对路径、res:// 路径或泛型占位说明。",
+            for m in pattern.finditer(line):
+                if m.group(1).lower() not in _GENERIC_USERNAMES:
+                    findings.append(
+                        Finding(
+                            rule_id="SEC-002",
+                            severity="error",
+                            path=norm,
+                            line=lineno,
+                            message=f"检测到本机用户目录绝对路径片段：{m.group(0)}",
+                            hint="请改为仓库相对路径、res:// 路径或泛型占位说明。",
+                        )
                     )
-                )
 
-        # SEC-003: 个人隐私与私有内网地址
-        if not skip_email:
+        # SEC-003: 个人隐私与私有内网地址（先用 "@" in line 剪枝，杜绝无 @ 长行回溯）
+        if not skip_email and "@" in line:
             for em in _EMAIL_RE.finditer(line):
                 full_addr = em.group(0).lower()
                 domain = em.group(2).lower()
@@ -239,7 +286,7 @@ def scan_text_hygiene(text: str, rel_path: str, is_allowlisted: bool = False) ->
                 )
             )
 
-        if _PRIVATE_ENDPOINT_RE.search(line):
+        if "://" in line and _PRIVATE_ENDPOINT_RE.search(line):
             findings.append(
                 Finding(
                     rule_id="SEC-003",
@@ -259,7 +306,7 @@ def check_blob_security(
     raw: bytes,
     allowlist: dict[str, dict[str, object]],
 ) -> list[Finding]:
-    """针对单个文件内容（工作区文件、暂存区 blob 或历史提交 blob）执行 SEC-001 ~ SEC-005。"""
+    """针对单个文件内容执行 SEC-001 ~ SEC-005（含 UTF-16 与伪装二进制兜底扫描）。"""
     findings: list[Finding] = []
     forbidden = check_forbidden_path(rel_path)
     if forbidden is not None:
@@ -281,29 +328,52 @@ def check_blob_security(
             )
         )
 
-    if not is_probably_binary(Path(rel_path), raw):
-        text = raw.decode("utf-8", errors="replace")
-        findings.extend(scan_text_hygiene(text, rel_path, is_allowlisted=is_allowlisted))
+    text_views, run_binary = decode_text_views_for_security_scan(rel_path, raw)
+    seen_keys: set[tuple[str, str, int, str]] = set()
+    for view in text_views:
+        for item in scan_text_hygiene(view, rel_path, is_allowlisted=is_allowlisted):
+            key = (item.rule_id, item.path, item.line, item.message)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                findings.append(item)
+    if run_binary:
+        for item in scan_binary_bytes_for_secrets(raw, rel_path, is_allowlisted=is_allowlisted):
+            key = (item.rule_id, item.path, item.line, item.message)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                findings.append(item)
 
     return findings
 
 
-def run_security_hygiene_checks(root: Path, rel_files: list[str]) -> list[Finding]:
-    """执行全仓 SEC-001 ~ SEC-006 检查。"""
+def run_security_hygiene_checks(
+    root: Path,
+    rel_files: list[str],
+    ctx: RepoScanContext | None = None,
+) -> list[Finding]:
+    """执行全仓 SEC-001 ~ SEC-006 检查（含符号链接阻断）。"""
     allowlist, findings = load_allowlist(root)
-    for rel in rel_files:
-        full = root / rel
-        try:
-            raw = full.read_bytes()
-        except OSError as exc:
+
+    if ctx is not None:
+        findings.extend(ctx.enum_findings)
+        for sym in ctx.symlinks:
             findings.append(
                 Finding(
                     rule_id="SEC-004",
                     severity="error",
-                    path=rel,
+                    path=sym,
                     line=0,
-                    message=f"无法读取文件进行安全检查：{exc}",
+                    message=f"禁止向仓库提交符号链接：{sym}",
+                    hint="符号链接可能指向仓库外部路径并绕过架构与安全扫描，请替换为常规文件。",
                 )
+            )
+
+    for rel in rel_files:
+        try:
+            raw = ctx.read_bytes(rel) if ctx is not None else (root / rel).read_bytes()
+        except OSError as exc:
+            findings.append(
+                Finding("SEC-004", "error", rel, 0, f"无法读取文件进行安全检查：{exc}")
             )
             continue
         findings.extend(check_blob_security(rel, raw, allowlist))
