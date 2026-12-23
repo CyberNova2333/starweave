@@ -2,14 +2,13 @@
 
 2026-12-23 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
 
-## 当前唯一小步 · Step 3B 前置第三方插件 Godot 4.8 兼容性实测（进行中）
+## 当前唯一小步 · Step 3C 轻量可选第三方适配器与首批用户指南（待讨论）
 
-Step 3A（L0 `SaveStorageContract` 与 L1 领域/内容模型）已通过全量三层门禁、10 轮独立只读复审与维护者验收。依据 [ADR-0005](../adr/ADR-0005-step3-domain-save-and-pack-decisions.md)，当前在仓库外隔离 Godot 4.8 工程中实测 `godot-dialogue-manager` 与 `phantom-camera` 兼容性，再据此定稿 Step 3B（L2 原生服务与默认虚拟触控）的「先图后码」接口方案。
+Step 3A 与 Step 3B 均已验收提交。当前准备推进 Step 3C，先按「先图后码」提交设计方案待维护者确认：
 
-- **Step 3A（已验收）**：L0 `SaveStorageContract` 跨语言存储契约 + L1 领域与内容模型（`core/content`、`core/world_state`、`core/narrative`、`core/save`）及 4 份无头契约单测套件（8 套件 / 30 用例 / 558 断言）。
-- **Step 3B 前置实测（当前进行中）**：在仓外隔离 Godot 4.8 工程实测 `godot-dialogue-manager` 与 `phantom-camera` 的导入、编译、核心运行时 API 与边界兼容性。
-- **Step 3B（待讨论）**：L2 Godot 原生服务（焦点栈、统一动作输入与默认可替换虚拟触控、应用生命周期暂停恢复、音频续播与战后恢复、切场过渡、默认相机与默认对话）与最小场景测试。
-- **Step 3C（待讨论）**：按 4.8 实测结论在合规登记后按需落地 `adapters/` 可选适配器，并随已验收公开能力起稿第一批用户指南 Markdown。
+- **Step 3A（已验收）**：L0 `SaveStorageContract` 跨语言存储契约 + L1 领域与内容模型（`core/content`、`core/world_state`、`core/narrative`、`core/save`）及无头契约单测套件。
+- **Step 3B（已验收）**：L1 叙事对话领域归位（`DialogueLineView`、`DeclarativeDialogueDriver`、`QuestRunner.get_stages_snapshot()` 原生只读快照）与 7 项 L2 原生服务（`focus`、`lifecycle`、`input` 含自适应默认虚拟触控、`audio`、`transition`、`camera`、`dialogue`）及最小场景无头测试（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)、[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）。
+- **Step 3C（待讨论）**：按 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 与 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md) 在 `adapters/` 落地不内嵌第三方源码的 `phantom-camera` / `godot-dialogue-manager` 轻量可选适配胶水，并随已验收公开能力起稿第一批用户指南 Markdown（暂不建 VitePress 站点工程）。
 
 ### Step 2 修订复验基线（已验收）
 
@@ -33,24 +32,24 @@ Step 3A（L0 `SaveStorageContract` 与 L1 领域/内容模型）已通过全量�
 | Step 2 · 原方案 | 已调整 | 原型取舍见 [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) |
 | Step 2 · 修订 | 已验收 | 常驻入口、启动时登记、按需选择和配套测试已完成并通过验收 |
 | Step 3A · L1 领域与内容 | 已验收 | `SaveStorageContract`、内容索引与目录/ZIP 玩家包合并、世界状态与跨周目模型、条件与任务状态机、JSON 存档迁移与原档保护 |
-| Step 3B · L2 原生服务 | 进行中 | 先在仓外 Godot 4.8 实测对话与相机候选插件，再评审并落地焦点栈、统一动作输入与默认虚拟触控、音频、切场、相机、对话及后台恢复最小场景 |
-| Step 3C · 适配与用户文档 | 待讨论 | 按 4.8 实测结果登记并按需接入可选第三方适配器；随已验收公开能力起稿第一批用户指南 Markdown |
+| Step 3B · L2 原生服务 | 已验收 | 完成仓外 Godot 4.8 插件实测（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)）与最终收口（[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）：L1 声明式对话与原生只读快照、装配截止与一次性候选清单、统一领域提交分界线、7 项 L2 原生服务与自适应虚拟触控及最小场景无头测试已通过验收 |
+| Step 3C · 适配与用户文档 | 待讨论 | 按 4.8 实测结果与统一暂存/驱动契约落地不内嵌第三方源码的可选适配器；随已验收公开能力起稿第一批用户指南 Markdown |
 | Step 4 · L3 玩法 | 待讨论 | 完整 2D 探索与弹幕回合战斗。另做一张不同移动方式的 2D 地图和一种最小战斗实现。实测切图往返、逐场选玩法、结算与中断。同步写玩法示例 |
-| Step 5 · L4 集成与创作 | 待讨论 | 中性沙盒串起对话、任务、地图、战斗和存读档。用 Godot 制作玩家房间，导出、重启加载、调整覆盖顺序并验证缺包时原档受保护。上线 VitePress 文档站 |
-| 首版发布前 · 混编与交付 | 待讨论 | 用 Rust / GDExtension 实现一个真实公开策略，与 GDScript 跑相同契约测试。移除扩展复验默认路径。用发布包和文档从空工程复现沙盒，完成下方跨平台实测 |
+| Step 5 · L4 集成与创作 | 待讨论 | 提供官方默认装配入口场景/节点（一挂即用组合 L0/L1/L2，无需下游手写重复接线），在中性沙盒串起对话、任务、地图、战斗和存读档。用 Godot 制作玩家房间，导出、重启加载、调整覆盖顺序并验证缺包时原档受保护。上线 VitePress 文档站 |
+| 首版发布前 · 混编与交付 | 待讨论 | 用 Rust / GDExtension 实现一个真实公开策略，与 GDScript 跑相同契约测试。移除扩展复验默认路径。用发布包、默认入口与文档从空 Godot 工程复现一挂即用与沙盒，完成下方跨平台实测 |
 | 远期 | 待讨论 | 代码插件与 Mod、复杂任务编排、3D 世界。首版只记接入位置，不创建实现或空壳 |
 
 ## 首版跨平台验收
 
 选定桌面端和至少一种移动端，记录系统、设备、屏幕和输入方式。两端使用同一份沙盒内容，各自跑完下面的流程。具体系统和机型在验收前确定，支持范围按实测记录公布。
 
-- [ ] 用桌面输入和移动端默认虚拟控件分别完成移动、交互、菜单选择与战斗。手机能同时移动和按动作键，界面适配安全区域，菜单操作不触发场景动作。
+- [ ] 用桌面输入和移动端默认虚拟控件分别完成移动、交互、菜单选择与战斗。手机能同时移动和按动作键，界面在真实设备屏幕比例、缩放、横竖屏旋转及刘海/系统手势安全区域下保持可操作，菜单操作不触发场景动作。
 - [ ] 切换地图后存档、重启、读档，核对房间、队伍和任务进度。
 - [ ] 移动或战斗时切到后台再返回。按游戏规则恢复，角色不会自行移动，战斗结果只结算一次。
 
 ## 等到对应阶段再决定
 
-- **Step 3** 实测对话与相机候选插件（`godot-dialogue-manager`、`phantom-camera`）在 Godot 4.8 的兼容性。决定存档格式、版本迁移及完整性方案。确定玩家包的数据格式、依赖、授权与兼容判据。
+- **Step 3（已由 [ADR-0005](../adr/ADR-0005-step3-domain-save-and-pack-decisions.md) 与 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 拍板）** 已完成 Godot 4.8 候选插件兼容性实测（`godot-dialogue-manager`、`phantom-camera`），确立 JSON 存档信封/迁移/防损与目录+ZIP 玩家包判据，以及零内嵌第三方源码的 Step 3C 轻量可选适配方向。
 - **Step 4** 确认探索和战斗接口细节。保留地图返回信息、战斗请求与结果的分工，具体字段随用例确定。
 - **Step 5 前** 确认默认图标、字体等资产的来源和许可，先登记再引入。
 
