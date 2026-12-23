@@ -1,378 +1,133 @@
-# ARCHITECTURE —— Starweave · 星织 五层插件化架构与跨语言契约规范（活文档）
+# Starweave · 星织架构
 
-> **文档状态**：活文档（Step 0 审定基线，最后更新：`2026-12-22`）  
-> **适用版本**：Godot `4.8.stable` Standard / GDScript + GDExtension（预留 Rust `gdext`）  
-> **变更铁律**：架构层级、依赖规则、契约 ABI 或状态机若需微调，必须先更新本文档并新增 ADR，经维护者确认后再改动实现代码。
+2026-12-23 · [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) 确认的目标设计。各层实现和验收状态见[路线图](ROADMAP.md)。
 
----
+## 一、从一张地图走到下一张
 
-## 一、五层插件化总架构与严格单向依赖矩阵
+游戏掌握启动、暂停和切场时机。主场景常驻，下面挂一个引擎入口。入口在启动时把每个模块需要的接口交给它，之后模块就能直接调用。切换房间时只换房间子场景，剧情进度、背包和音乐仍然存在。
 
 ```mermaid
-flowchart TB
-    subgraph L4["Layer 4: 消费侧（不反向污染引擎内核）"]
-        Samples["引擎仓中性沙盒 samples/"]
-        Downstream["下游独立游戏仓（挂载 addons/starweave/，提供 .tres / .dialogue / 专有弹幕）"]
-    end
-
-    subgraph L3["Layer 3: 玩法模块与第三方隔离层（2D/3D 分叉点）"]
-        World2D["modules/world_2d（注册 world:adapter）"]
-        World3D["未来平行扩展 modules/world_3d（现阶段零占位代码）"]
-        BattleUT["modules/battle_ut（注册 battle:runner 黑盒）"]
-        Adapters["engine/adapters/（全引擎唯一允许引用第三方 addons/ 的薄适配层 + fallback）"]
-        ThirdParty["第三方 MIT 插件 addons/（dialogue_manager / phantom_camera）"]
-    end
-
-    subgraph L2["Layer 2: 零维度引擎服务层 engine/services/"]
-        S_UI["service.ui_input（UIStack 焦点栈）"]
-        S_Audio["service.audio（BGM 状态机 / SFX 池 / Blip）"]
-        S_Scene["service.scene（切场 / WorldReturnSnapshot）"]
-        S_Cam["service.camera（相机门面 -> camera:rig）"]
-    end
-
-    subgraph L1["Layer 1: 零维度 RPG 领域内核 engine/core/（禁止 Node2D/Node3D/Control）"]
-        C_Story["core.story（命名空间 Flags / 条件树）"]
-        C_Save["core.save（ProfileSave / MetaSave / 迁移 / 原子写）"]
-        C_Data["core.data（DataRegistry / Resource DTO）"]
-        C_RPG["core.rpg（数组化 PartyState / 背包 / 公式管线）"]
-        C_Narr["core.narrative（剧情编排 -> dialogue:provider）"]
-    end
-
-    subgraph L0["Layer 0: 微内核与跨语言契约层 engine/kernel + engine/contracts"]
-        Host["EngineHost（唯一根入口 / 显式 DI）"]
-        Registry["PluginRegistry（Manifest / DAG 拓扑排序 / 生命周期）"]
-        Primitives["四类扩展原语: Service / ImplSlot / PipelineSlot / EventBus"]
-        Contracts["contracts/*（ClassDB + Variant 最小公分母 ABI）"]
-    end
-
-    Samples --> L3
-    Downstream --> L3
-    Samples -.-> L0
-    Downstream -.-> L0
-
-    World2D --> L2
-    BattleUT --> L2
-    World2D -.-> L1
-    BattleUT -.-> L1
-    Adapters --> ThirdParty
-    Adapters -.-> L0
-
-    L2 --> L1
-    L2 --> L0
-    L1 --> L0
-    L3 --> L0
+flowchart TD
+    Game["游戏主场景（常驻）"] --> Entry["引擎入口"]
+    Game --> Rooms["世界容器"]
+    Game --> Battles["战斗容器"]
+    Game --> UI["游戏界面"]
+    Entry --> State["角色、物品、剧情、任务与存档"]
+    Entry --> Services["音频、切场、相机与输入"]
+    Entry --> Choices["本次可用的玩法与策略"]
+    Rooms --> Room["当前房间"]
+    Battles --> Battle["当前遭遇"]
 ```
 
-### 严格单向依赖矩阵（由 Tier 1 静态检查强制拦截）
+例如，玩家从俯视村庄进入横版洞穴，再进入一场战斗。游戏启动时已经登记了两种探索方式和可用的战斗玩法。进洞时按地图选探索方式，遇敌时按遭遇选战斗玩法。切换的是当前场景和使用的实现，已登记的代码随游戏保留。
 
-| 调用方 \ 被依赖方 | L0 (`kernel`/`contracts`) | L1 (`core`) | L2 (`services`) | L3 (`modules`) | L3 (`adapters`) | 第三方 `addons/` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **L0 微内核与契约** | 允许 | **禁止** | **禁止** | **禁止** | **禁止** | **禁止** |
-| **L1 零维度领域** | 允许 | 仅经 L0 契约/事件 | **禁止** | **禁止** | **禁止** | **禁止** |
-| **L2 零维度服务** | 允许 | 经 L0 契约 | 仅经 L0 契约/事件 | **禁止** | **禁止** | **禁止** |
-| **L3 玩法模块** | 允许 | 经 L0 契约 | 经 L0 契约 | 仅经 L0 契约/事件 | **禁止直导** | **禁止** |
-| **L3 第三方适配层** | 允许 | 可选只读 DTO | 可选只读 DTO | **禁止** | 内部 | **唯一允许** |
-| **L4 沙盒与下游游戏** | 允许 | 经 L0 契约 | 经 L0 契约 | 装配/扩展槽位 | 装配开关 | 不直接耦合内核 |
-
-**额外硬约束**：
-- **零维度铁律**：`engine/kernel/`、`engine/contracts/`、`engine/core/`、`engine/services/` 严禁出现 `Node2D`、`Node3D`、`Control`、`CanvasItem`、`Camera2D`、`Camera3D` 等空间/具体控件类型引用（唯一例外：`service.ui_input` 若需通过契约抽象接收输入事件，也只依赖 `InputEvent` 等维度无关引擎基础类型，绝不耦合具体 UI 皮肤节点）。
-- **禁止跨模块直导内部实现**：同层插件间不得互相 `preload` 对方内部脚本，必须通过 L0 的 `Service`、`ImplSlot`、`PipelineSlot`、`EventBus` 与 `contracts/*` 交互。
-
----
-
-## 二、Layer 0 微内核、四种扩展原语与跨语言 ABI 契约
+- **换地图**时记录离开房间后仍需保留的变化。任一时刻最多一张活动地图。返回时按地图 ID 和入口或位置恢复，坐标的含义由对应探索实现解释。
+- **进战斗**时挂起当前房间，保存返回位置和音乐状态。战斗接收本场需要的数据，只改本场状态。
+- **离开战斗**时提交一次结果。胜利、饶恕、逃跑和战败各自保留哪些变化，由游戏的结算规则决定。中断且尚未提交时丢弃本场变化。比如逃跑是否扣除药水由结算规则决定，中断不会提前扣除药水。
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant App as 消费侧（samples / 下游游戏）
-    participant Host as EngineHost（唯一根入口）
-    participant Reg as PluginRegistry
-    participant GDPlugin as GDScript 插件（含默认 fallback）
-    participant NativePlugin as 原生扩展插件（Rust/C++ GDExtension）
-
-    App->>Host: mount(plugin_list)
-    Host->>Reg: resolve_and_validate(manifests)
-    Note over Reg: 校验 api_major 兼容性与唯一 ID，执行 DAG 拓扑排序（环或缺失依赖立即 fail-fast）
-
-    loop 按拓扑序注册
-        Reg->>GDPlugin: register(registry)
-        GDPlugin-->>Reg: 注册 Service / ImplSlot(priority=0, default) / PipelineSlot
-        opt 已加载原生扩展
-            Reg->>NativePlugin: register(registry)
-            NativePlugin-->>Reg: 注册同槽位高优实现 ImplSlot(priority=100)
-        end
-    end
-
-    loop 按拓扑序启动
-        Reg->>GDPlugin: boot(host)
-        GDPlugin-->>Reg: OK
-        opt 已加载原生扩展
-            Reg->>NativePlugin: boot(host)
-            NativePlugin-->>Reg: OK 或非 OK 错误
-        end
-    end
-
-    Note over Reg: 若任意插件 boot 失败，立刻对已启动插件执行逆序 shutdown 回滚
-
-    rect rgb(240, 248, 255)
-        Note over Host,NativePlugin: 运行期跨语言 ABI 交互（仅经 ClassDB + Variant + RefCounted DTO + StringName + Error）
-        App->>Host: resolve_slot(&"battle_ut:bullet_solver")
-        alt 高优原生插件在线
-            Host-->>App: 返回契约句柄（指向 NativePlugin）
-            App->>NativePlugin: step_bullets(StepRequestDTO)
-            NativePlugin-->>App: StepResultDTO（纯值或 DTO，无语言私有类型）
-        else 原生插件未安装或已卸载（触发 on_unload 回落 default）
-            Host-->>App: 自动回落至默认契约句柄（指向 GDPlugin）
-            App->>GDPlugin: step_bullets(StepRequestDTO)
-            GDPlugin-->>App: 等价 StepResultDTO
-        end
-    end
-
-    App->>Host: shutdown()
-    loop 按逆拓扑序优雅关闭
-        Reg->>NativePlugin: shutdown(host)
-        Reg->>GDPlugin: shutdown(host)
+    participant G as 游戏流程
+    participant W as 当前房间
+    participant B as 本场战斗
+    participant D as 领域状态
+    G->>W: 挂起并记录返回信息
+    G->>B: 传入遭遇请求与本场数据
+    alt 正常结束（含逃跑或战败）
+        B-->>G: 交回战斗结果
+        G->>D: 按游戏规则统一结算一次
+        G->>G: 按结果决定返回或转场
+    else 提交前中断
+        G->>G: 丢弃本场变化
     end
 ```
 
-### 四种标准扩展原语
+## 二、五层各自负责什么
 
-1. **`Service`**：按唯一 `StringName` ID 提供能力门面（如 `&"core:story"`、`&"core:save"`、`&"core:data"`、`&"core:rpg"`、`&"core:narrative"`、`&"service:ui_input"`、`&"service:audio"`、`&"service:scene"`、`&"service:camera"`）。支持高优先级原生或自定义实现等价替换。
-2. **`ImplSlot`**：
-   - `SINGLE` 模式：带优先级调度，卸载高优先级实现时依 `on_unload` 策略回落到 `default`（GDScript `fallback`）或置为 `vacant`（如 `dialogue:provider`、`camera:rig`、`world:adapter`、`battle:runner`、`battle_ut:bullet_solver`）；
-   - `MULTI` 模式：按 `StringName` 键分派多项策略（如 `battle_ut:soul_mode` 的 `&"red"` / `&"blue"` / `&"yellow"` / `&"green"`、`battle_ut:attack_meter`）。
-3. **`PipelineSlot`**：有序拦截/计算管线，按显式优先级顺序执行并支持短路或变换载荷（如 `rpg:compute_damage`、`battle:resolve_hit`、`save:migrate_payload`、`story:resolve_condition`）。
-4. **`EventBus`**：强语义 `StringName` 只读事实广播（传递不可变意图或值/DTO 载荷，**禁止**向订阅方透出可变内部状态句柄）。
+```mermaid
+flowchart TD
+    L4["L4 游戏与创作"] --> L3["L3 玩法与适配"]
+    L4 --> L2["L2 Godot 原生服务"]
+    L3 --> L2
+    L3 --> L1["L1 RPG 领域"]
+    L2 --> L1
+    L1 --> L0["L0 基础与扩展契约"]
+    L2 --> L0
+    L3 --> L0
+    L4 --> L0
+```
 
-### `ClassDB + Variant` 最小公分母 ABI 规则（`engine/contracts/*`）
+层号说明依赖方向。上层可以使用下层公开的能力，下层不查找具体游戏对象。入口负责把实例连接起来，底层只声明自己需要的接口，具体的场景、实现和配置由游戏在装配时提供。
 
-- **允许类型**：Godot `Variant` 基础值类型（`bool` / `int` / `float` / `String` / `StringName` / `Array` / `Dictionary` / `Packed*Array` 等）、`Error` 枚举、继承 `RefCounted` 或 `Resource` 的显式 DTO 与契约基类、`Signal`。
-- **禁止类型**：任何语言私有数据结构（如裸 GDScript 匿名内部对象、不可经 ClassDB 编组的泛型句柄）、具体 2D/3D/UI 场景节点类型、裸可变内部集合引用。
-- **跨语言兼容目标**：以 **Godot 4.8 Standard**（GDScript + GDExtension）为默认宿主，未来优先预留 **Rust（`gdext`）**，同时保持对 C++（`godot-cpp`）与 Godot 4.8 .NET（C#）下游脚本的零改造 ABI 兼容。
+| 层次 | 职责 | 边界 |
+| --- | --- | --- |
+| L4 游戏与创作 | 游戏主场景、第一方内容、编辑器辅助、玩家包导出和中性样例 | 游戏决定启用哪些玩法、允许玩家改什么，以及如何结算 |
+| L3 玩法与适配 | 地图探索、战斗实现及第三方适配器 | 2D/3D 特有的移动、碰撞、镜头和表现留在对应实现。引擎内只有适配器直接引用第三方插件 |
+| L2 Godot 原生服务 | 音频、切场、相机、输入与界面 | 按需使用 `Node`、`Control` 等原生类型。用最小场景验证焦点、切场和音乐恢复 |
+| L1 RPG 领域 | 剧情和任务状态、角色与物品、内容索引、存档迁移、叙事编排 | 不依赖场景树、空间维度或具体控件。只凭数据就能测试任务推进和战斗结算 |
+| L0 基础与扩展契约 | 引擎入口的装配能力、公开契约、可用策略和玩法的登记与选择 | 不依赖特定地图、战斗或具体上层服务，不替每个内置模块管理装卸 |
 
----
+**调用与通知分开。** 需要一个结果，就调用启动时拿到的接口。只想知道事情已经发生，就连接 Godot 的 `Signal`。例如结算流程调用背包接口扣除道具，界面监听数量变化刷新显示。模块内可用自然的 GDScript 类型，跨模块不直接导入对方内部实现，不靠全局单例相互查找。
 
-## 三、第三方插件隔离层（`adapters/`）与 `fallback` 降级机制
+**哪些文件可以引用。** 在插件的 `engine/` 下，`kernel/engine_host.gd` 是游戏挂载的入口，`contracts/` 放正式跨语言契约。L1 到 L3 的领域、服务、玩法和适配器分别放在 `core/`、`services/`、`modules/` 和 `adapters/`。每个分区的第一级子目录代表一个模块。模块内部可以直接协作，引用同层或下层的其他模块只走对方的 `<模块>/public/`。领域层不能引用场景入口。
+
+**数据和表现分开。** 角色、物品、任务和地图使用稳定 ID。队伍按成员列表建模，单人游戏也沿用同一模型。槽位进度与跨周目记录分开保存。写入采用原子替换和备份，读档遇到旧格式先迁移，遇到损坏保留原件。剧情条件和任务进度由 L1 解释，画面、输入和声音交给场景与服务处理。
+
+首版的 2D 探索包含移动、地图切换、交互与遭遇。默认战斗支持多敌人，按玩家行动、敌人对白、弹幕回合和回合清理推进。界面服务通过焦点栈决定谁接收输入。音频服务负责跨房间续播和战后恢复。
+
+### 电脑和手机共用一套玩法
+
+- **输入。** L2 把键盘、手柄和触控映射为移动、确认、取消等动作。L3 使用动作和方向，不在地图或战斗规则里判断设备型号。菜单取得焦点时，确认操作只交给菜单。
+- **触控与画面。** 引擎提供可完成默认探索、菜单和战斗的虚拟控件，支持多点触控。游戏可更换布局、皮肤或整套控件。按屏幕比例和安全区域排布，保留关键提示与可操作区域。
+- **失焦与恢复。** L2 转交失焦、切后台和恢复通知，清掉残留的按下状态。游戏决定何时暂停和继续，恢复时不能重复提交战果。能从后台继续与进程被系统关闭后重新读档分开验证。
+
+## 三、游戏作者怎样扩展内置能力
+
+`addons/starweave/` 是 Godot 插件的交付目录。游戏团队可以直接使用自己的场景、`Resource`、脚本和素材。内置模块无需逐个提交插件清单。团队随游戏发布的代码和玩家后来安装的内容有不同的接入方式。
+
+### 启动和选择
+
+1. 游戏在主线程上为每个可替换点建立一份[候选清单](../../addons/starweave/engine/contracts/implementation_set.gd)。用 `ImplementationSet.new(default_impl)` 提供默认实现，用 `add(id, impl)` 增加具名候选。检查每次登记的返回值，失败就停止装配。普通模块不用登记。
+2. 游戏在常驻的 [EngineHost 节点](../../addons/starweave/engine/kernel/engine_host.gd)上调用 `host.start([rules, maps, battles])`。入口先检查整批，全部通过才锁定清单并发出一次 `started` 信号。失败时不发布任何新清单，游戏可改正后重试。成功后由游戏把所需引用直接交给各个模块。
+3. `maps.select()` 取默认实现，`maps.select(&"side_view")` 只取指定实现。启动前或指定名称不存在时返回 `null`，调用方停止本次切换，保留当前状态。清单锁定后，候选对象仍按引用共享。可以登记策略对象或场景资源，房间和战斗各自创建本次状态。参见[场景装配测试](../../tests/unit/kernel/test_native_wiring.gd)。
+
+### 各类扩展的职责
+
+| 想做的事 | 引擎需要提供什么 |
+| --- | --- |
+| 添加物品、角色、房间或剧情 | 可编辑的数据定义、场景与稳定 ID |
+| 保存自定义进度 | 扩展数据及其迁移接口。存档模块统一负责写入、备份和恢复 |
+| 得知升级或读档完成 | 通知信号，旁观者无需接管原流程 |
+| 改伤害公式或存储后端 | 只公开该项策略的输入、结果和失败约定，保留可用的默认实现 |
+| 给特定地图或遭遇换玩法 | 登记可选实现，按地图或遭遇选择，遵守统一的进入与返回约定 |
+
+只有 `contracts/` 下正式对外的跨语言签名受 Godot `ClassDB + Variant` 约束。签名用原生值、`RefCounted` 或 `Resource` 表达约定的数据，跨语言实现无需继承 GDScript 类型。普通模块间的公开接口仍可用具体脚本类型。每个可选原生或第三方增强都要有完整的 GDScript 默认实现。首版以真实 Rust（`gdext`）扩展和脚本实现运行同一组契约用例，并在移除扩展后复验默认行为。
+
+## 四、玩家怎样制作和安装内容
 
 ```mermaid
 flowchart LR
-    subgraph Consumers["零维度核心 / 服务 / 模块（绝不 import addons/ 第三方）"]
-        Narr["core.narrative"]
-        Cam["service.camera"]
-        Battle["modules/battle_ut"]
-    end
-
-    subgraph Slots["Layer 0 契约槽位（ImplSlot SINGLE + 优先级调度）"]
-        SlotDlg["ImplSlot: dialogue:provider"]
-        SlotCam["ImplSlot: camera:rig"]
-        SlotSolver["ImplSlot: battle_ut:bullet_solver"]
-    end
-
-    subgraph HighPrio["高优先级实现（priority = 100，可选装配）"]
-        AdpDlg["adapters/dialogue_manager_adapter"]
-        AdpCam["adapters/phantom_camera_adapter"]
-        NativeSolver["native/ 可选 Rust 或 C++ GDExtension"]
-    end
-
-    subgraph ThirdParty["第三方源码目录 addons/（隔离区）"]
-        ExtDlg["addons/dialogue_manager（MIT，仅剧本解析，UI 仍 100% 自绘）"]
-        ExtCam["addons/phantom_camera（MIT，原生支持 2D 与 3D 运镜）"]
-    end
-
-    subgraph Fallback["内置 GDScript 默认实现（priority = 0，始终兜底）"]
-        FbDlg["adapters/fallback/builtin_dialogue_provider"]
-        FbCam["adapters/fallback/builtin_camera_rig"]
-        FbSolver["modules/battle_ut/fallback_bullet_solver"]
-    end
-
-    Narr --> SlotDlg
-    Cam --> SlotCam
-    Battle --> SlotSolver
-
-    SlotDlg -->|"首选"| AdpDlg
-    SlotDlg -->|"无插件或卸载回落"| FbDlg
-    AdpDlg --> ExtDlg
-
-    SlotCam -->|"首选"| AdpCam
-    SlotCam -->|"无插件或卸载回落"| FbCam
-    AdpCam --> ExtCam
-
-    SlotSolver -->|"首选"| NativeSolver
-    SlotSolver -->|"无编译链或卸载回落"| FbSolver
+    Edit["Godot 中制作房间和任务"] --> Export["导出限定组件与数据"]
+    Export --> Packs["数据包与资源包"]
+    Packs --> Check["启动时检查格式、依赖和授权范围"]
+    Check --> Merge["按玩家顺序合并"]
+    Merge --> Active["本次运行的内容集合"]
 ```
 
-**关键设计说明**：
-- `engine/adapters/` 是全引擎**唯一允许**直接引用外部第三方 `addons/`（如 `addons/dialogue_manager`、`addons/phantom_camera`）的薄适配层。
-- `godot-dialogue-manager` 仅用作 `.dialogue` 剧本解析与多语言导出层；对话框 UI 仍 100% 自绘以精确还原像素字体、逐字语音 Blip 与上下自动避让。
-- 第三方插件入库前须经 Godot 4.8.stable 实测，并完整登记至根目录 `ASSETS_LICENSES.md` 第三分区（标注 `[附加条款：不适用（遵循原上游许可证）]`）。
+1. **制作与导出。** 创作者在 Godot 里摆放允许的房间组件、编辑任务。游戏作者可以公布自定义动作或玩法的名字和参数。玩家只能选已公布的能力和可填数据，不能提交脚本、指定任意方法或直接装入外部可执行场景。
+2. **启动与覆盖。** 包在自己的命名空间添加内容。只有作者明确开放的目标可以覆盖，同一目标按玩家排序由后者覆盖前者。安装、移除或调整顺序在下次启动生效。
+3. **运行任务。** 事件触发条件判断和有限的动作，结果写回任务状态。例如接任务、收集三件物品、再与守卫对话开门。可以回到旧状态，每次触发都要结束。未来的暂停、并行、取消、跳转与恢复从任务执行和进度保存的交界处接入，首版不建通用调度器。
+4. **读档。** 保留识别玩法内容及其覆盖顺序所需的信息。仅改变表现不阻止读档。玩法组合改变后，须明确兼容或有适用的迁移规则才能继续。否则保留原档，提示恢复所需组合，不自动覆盖进度。
 
----
+### 四类外部扩展
 
-## 四、全局玩法状态流转与 `battle_ut` 同步有限状态机
+| 类别 | 判断方法与接入位置 | 首版 |
+| --- | --- | --- |
+| 数据包 `datapack` | 改变游戏能理解的内容或流程，如物品、房间、任务与遭遇。由内容索引和领域规则读取 | 支持 |
+| 资源包 `resourcepack` | 移除后游戏逻辑仍完整，只影响图片、声音、翻译等表现。按资源 ID 解析 | 支持 |
+| 零写边插件 `plugin` | 例如向公开的实现位增加候选，由宿主选择。接入位置是策略或玩法登记处 | 只记录设计 |
+| 有写边的 `mod` | 要改写已有机制，接入位置是明确开放的机制、服务边界或隔离命名空间 | 只记录设计 |
 
-```mermaid
-stateDiagram-v2
-    [*] --> Booting
-    state "引擎启动与插件拓扑装配 Booting" as Booting
-    state "标题或读档 TitleOrLoad" as TitleOrLoad
-    state "世界探索 WorldExplore（经 world:adapter）" as WorldExplore
-    state "UI 模态叠加 UIModalOverlay（UIStack 焦点栈）" as UIModalOverlay
-    state "房间切换 RoomTransition（同曲 BGM 续播）" as RoomTransition
-    state "进战快照 BattleTransitionIn（采集 WorldReturnSnapshot + 挂起 BGM）" as BattleTransitionIn
-    state "出战还原 BattleTransitionOut（还原位姿 + 续播 BGM + 写回结果）" as BattleTransitionOut
-    state "战败结算 Defeat（心碎演出 + 写入 MetaSave 元记忆）" as Defeat
+“写边”描述代码向外改变行为的能力。沿用三项判据，挂接机制（`hooks`）、拦截或替换已有服务行为（`intercepts`）、在隔离命名空间提供能力（`isolateProvides`）。代码单元任一项非空即为 `mod`，三项均空为 `plugin`。仅申请受控调用（`invokes`）不改变分类。授权决定能否执行，不能改变类别。
 
-    Booting --> TitleOrLoad : 插件全部 boot 成功
-    TitleOrLoad --> WorldExplore : 新开档或加载 ProfileSave
-
-    WorldExplore --> UIModalOverlay : 打开菜单 / 对话 / 商店 / 存档点
-    UIModalOverlay --> WorldExplore : 模态栈弹空
-
-    WorldExplore --> RoomTransition : 触发 DoorTrigger2D
-    RoomTransition --> WorldExplore : 目标房间就绪
-
-    WorldExplore --> BattleTransitionIn : 触发遭遇并构造 EncounterRequest
-    BattleTransitionIn --> BattleUT : 交付 battle:runner 黑盒
-
-    state "战斗黑盒 BattleUT（同步 FSM + 显式 BattleContext）" as BattleUT {
-        [*] --> Intro
-        state "开场演出 Intro" as Intro
-        state "玩家菜单 PlayerMenu（FIGHT / ACT / ITEM / MERCY）" as PlayerMenu
-        state "玩家动作 PlayerAction（attack_meter / 伤害管线）" as PlayerAction
-        state "敌人对白 EnemyDialog（SafeTextTyper）" as EnemyDialog
-        state "弹幕回合 EnemyPattern（Arena 令牌 Tween + soul_mode + bullet_solver）" as EnemyPattern
-        state "回合清理 TurnCleanup（回收弹幕池与临时状态）" as TurnCleanup
-        state "离场汇总 Outro（组装 EncounterResult）" as Outro
-
-        Intro --> PlayerMenu : 进场完成
-        PlayerMenu --> PlayerAction : 提交指令与目标
-        PlayerAction --> Outro : 全部敌人清空或饶恕或逃跑
-        PlayerAction --> EnemyDialog : 战斗继续
-        EnemyDialog --> EnemyPattern : 对白结束
-        EnemyPattern --> TurnCleanup : 回合计时结束
-        TurnCleanup --> PlayerMenu : 开始下一回合
-        Outro --> [*]
-    }
-
-    BattleUT --> BattleTransitionOut : 返回 EncounterResult（胜利 / 饶恕 / 逃跑）
-    BattleTransitionOut --> WorldExplore : 状态精确还原
-
-    BattleUT --> Defeat : 玩家 HP 归零
-    Defeat --> TitleOrLoad : 读档重来（保留 MetaSave 跨周目记忆）
-```
-
-### Layer 1–3 核心模块职责摘要
-
-- **Layer 1（`engine/core/`）**：
-  - `core.story`：命名空间 Flags（`story:*` / `area:*` / `route:*` / `meta:*`）+ 声明式条件树（`all` / `any` / `not` / 数值比较）。
-  - `core.save`：`ProfileSave`（槽位存档，位置使用维度无关 `world_id: StringName` + `anchor: Dictionary`）与 `MetaSave`（跨周目元记忆与设置）分离、`schema_version` 迁移管线、原子写 + 备份交换 + 坏档隔离恢复。
-  - `core.data`：分层 `DataRegistry` + 自定义 `Resource` DTO（`ItemDef` / `WeaponDef` / `ArmorDef` / `ActorDef` / `EnemyDef` / `ShopDef` / `EncounterDef` / `WorldDef`），逻辑数据与表现资源彻底解耦。
-  - `core.rpg`：天生数组化 `PartyState`（`Array[ActorState]`，单人 UT 即长度为 1）、背包/储物箱与实例级装备绑定、可插拔公式管线。
-  - `core.narrative`：对话与过场导演编排器（经 `dialogue:provider` 槽驱动）。
-- **Layer 2（`engine/services/`）**：
-  - `service.ui_input`：`UIStack` 模态焦点栈 + `_unhandled_input` + `set_input_as_handled()` 消费。
-  - `service.audio`：独立 BGM 状态机（跨房同曲无缝续播、进战挂起并记住进度、淡入淡出、多轨切拍）+ `AudioStreamPolyphonic` SFX 池 + 语音 Blip。
-  - `service.scene`：世界切换、转场钩子、战前 `WorldReturnSnapshot` 采集与战后精确还原。
-  - `service.camera`：维度无关相机门面（委派 `camera:rig` 槽）。
-- **Layer 3（`engine/modules/`）**：
-  - `modules/world_2d`（`world:adapter`）：`TileMapLayer`、Y-Sort、`_physics_process(delta)` 确定性移动（斜向归一化）、组合式组件（`Interactable2D` / `TriggerZone2D` / `DoorTrigger2D` / `SavePoint2D` / `NPCActor2D` / `EncounterZone2D` / `PartyFollower2D`）。
-  - `modules/battle_ut`（`battle:runner`）：黑盒 `EncounterRequest -> EncounterResult`、同步 FSM、显式 `BattleContext` 注入、策略化 `soul_mode` / `attack_meter` / `bullet_solver`、1..N 多敌人、`ClipChildren`/Shader `BattleArena`（无缩放扭曲碰撞、令牌防死锁 Tween）、强类型 `BattleHurtBox`、标准弹幕语义（白/蓝/橙/绿/KR 预留）与对象池、`SafeTextTyper` 与像素伤害数字。
-
----
-
-## 五、Day 0 护栏、三层门禁与跨语言契约一致性流水线
-
-```mermaid
-flowchart TB
-    Setup["一次性接电: python3 tools/setup_repo.py（配置 hooksPath + commit.template + 环境自检）"]
-
-    subgraph LocalHooks["本地离线 Git Hooks（tools/repo_maintenance_hooks）"]
-        PreCommit["pre-commit: 凭证/私钥扫描 + 拦截 .godot/ 与 *.tmp + 运行 check_all --fast"]
-        CommitMsg["commit-msg: Conventional Commits 标题规范 + 提交正文凭证扫描"]
-        PrePush["pre-push: 复核全部待推送提交历史 + 校验 .repo-security-allowlist.json（仅限夹具 sha256）"]
-    end
-
-    subgraph CheckEngine["统一门禁引擎: python3 tools/check_all.py（本地与 GitHub Actions 共用）"]
-        Tier1["Tier 1 (--fast 秒级静态护栏): 元数据/双语 README + Actions 40 位 SHA 基线 + ASSETS_LICENSES 对账 + 五层依赖与 ABI 检查 + 反模式黑名单"]
-        Tier2["Tier 2 (Godot 4.8 无头导入解析): godot --headless --import --path . + 全量第一方脚本解析（零容忍 SCRIPT ERROR / Parse Error）"]
-        Tier3["Tier 3 (无头自动化与契约一致性): tests/headless/run_tests.gd + 黄金正反例夹具 tests/fixtures/"]
-    end
-
-    subgraph Conformance["Contract Conformance Suite（实现无关契约测试套）"]
-        Suite["verify_save_service_contract / verify_story_service_contract / verify_bullet_solver_contract"]
-        ImplGD["GDScript 默认 fallback 实现"]
-        ImplNative["未来 Rust / C++ / C# 原生实现"]
-    end
-
-    CI["GitHub Actions (.github/workflows/ci.yml): 仅需 Python 3 标准库 + Godot 4.8，零 Node.js 依赖"]
-
-    Setup --> LocalHooks
-    PreCommit --> Tier1
-    Tier1 --> Tier2
-    Tier2 --> Tier3
-    Tier3 --> Suite
-    Suite --> ImplGD
-    Suite -.-> ImplNative
-    CI --> Tier1
-```
-
-### 反模式静态黑名单（Tier 1 拦截清单）
-
-1. `setter` 内部使用 `await`；
-2. 用 `create_timer(0.01)` / `create_timer(0.025)` 等魔数延迟防输入穿透（必须用 `UIStack` + `_unhandled_input` + `set_input_as_handled()`）；
-3. `get_nodes_in_group(` 全局组查找（战斗与服务层必须显式注入 `BattleContext` / `EngineHost`）；
-4. `Engine.get_frames_per_second()` 参与移动或物理计算；
-5. `move_and_slide()` 放在 `_process()` 而非 `_physics_process()`；
-6. 用节点名/字符串匹配判断 hurtbox（必须强类型 `BattleHurtBox`）；
-7. 使用 `PointLight2D` 作为战斗框裁切遮罩（必须使用 `ClipChildren` 或 Shader）；
-8. 每帧缩放 `CollisionShape2D`（必须改写形状几何尺寸或重建边墙碰撞体）。
-
----
-
-## 六、标准目录映射（引擎仓与下游游戏仓路径 100% 一致）
-
-> 以下目录按 `docs/architecture/ROADMAP.md` 逐步创建；**Step 0 仅创建持久化文档与许可元数据，不提前创建代码目录**。
-
-```text
-starweave/
-├── AGENTS.md / CLAUDE.md / GEMINI.md      # Agent 入口与持久化恢复清单
-├── LICENSE                                # GNU AGPLv3 原文
-├── LICENSE-ADDITIONAL_TERMS-zh-CN.md      # 附加条款 v1.6.7-r4（权威中文正文）
-├── LICENSE-ADDITIONAL_TERMS-en.md         # 附加条款 v1.6.7-r4（英文参考译文）
-├── IMPLEMENTATION-GUIDE.zh-en.md          # 非规范性工程实施指南
-├── ASSETS_LICENSES.md                     # 四分区人员/AI/第三方/独立资产台账
-├── meta.json                              # 仓库结构化元数据与附加条款同意索引
-├── README.md / README.en.md               # 中英双语说明（Step 1）
-├── project.godot                          # 引擎开发/测试宿主工程（Step 1）
-├── .github/
-│   ├── repo-standard.json                 # 仓库标准元数据（Step 1）
-│   └── workflows/ci.yml                   # 三层门禁 CI（Step 1）
-├── docs/
-│   ├── blueprint/NORTH_STAR.md            # 活文档：北极星蓝图
-│   ├── architecture/ARCHITECTURE.md       # 活文档：五层架构与契约规范
-│   ├── architecture/ROADMAP.md            # 活文档：小步路线与验收状态
-│   └── adr/ADR-XXXX-*.md                  # 架构决策记录
-├── tools/                                 # 纯 Python 3 标准库治理脚本与本地 hooks（Step 1）
-│   ├── setup_repo.py
-│   ├── check_all.py
-│   └── repo_maintenance_hooks/
-├── tests/                                 # 无头自动化测试与契约一致性套件（Step 1 起）
-│   ├── headless/run_tests.gd
-│   ├── conformance/
-│   └── fixtures/
-├── addons/
-│   └── starweave/                         # 标准 Godot 插件包（Step 2 起创建；下游直接挂载此目录）
-│       ├── plugin.cfg
-│       ├── plugin.gd                      # 极简 @tool 编辑器辅助入口
-│       └── engine/
-│           ├── kernel/                    # Layer 0: EngineHost / PluginRegistry / 原语
-│           ├── contracts/                 # Layer 0: ClassDB + Variant 跨语言契约与 DTO
-│           ├── core/                      # Layer 1: story / save / data / rpg / narrative
-│           ├── services/                  # Layer 2: ui_input / audio / scene / camera
-│           ├── adapters/                  # Layer 3: 第三方隔离适配层 + fallback
-│           └── modules/                   # Layer 3: world_2d / battle_ut（无 3D 占位）
-└── samples/                               # Layer 4: 引擎仓最小中性测试沙盒（Step 5）
-```
-
-**下游游戏仓接入方式**：下游独立游戏仓库通过 `git submodule`、`git subtree` 或版本发布包将 `addons/starweave/` 挂载到游戏仓的 `addons/starweave/`，即可在 Godot 4.8 编辑器中直接启用插件，且 `res://addons/starweave/...` 路径在引擎仓与下游仓中**完全一致**，彻底消除路径漂移。
+数据包和资源包均不得携带代码、声明写边或申请受控服务调用。任务中选择一个作者已公布的动作，只是给游戏现有规则提供数据。首版不实现玩家代码的加载、执行、授权或热卸载。分类本身不提供进程隔离。

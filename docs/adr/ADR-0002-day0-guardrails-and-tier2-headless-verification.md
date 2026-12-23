@@ -40,4 +40,4 @@
 ## 三、后续影响
 
 - `tools/checks/repo_governance.py`、`tools/checks/antipatterns.py`、`tools/check_all.py` 与 `.github/workflows/ci.yml` 严格遵循本 ADR 实现。
-- `ARCHITECTURE.md` 与 `ROADMAP.md` 已同步更新 Tier 2 命令口径。
+- 日常命令见[协作约定](../../AGENTS.md)。[ADR-0004](ADR-0004-native-modules-and-extension-boundaries.md) 保留三层门禁，Rust 样例验证和 VitePress 发布独立运行。

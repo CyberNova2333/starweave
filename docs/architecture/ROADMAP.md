@@ -1,79 +1,54 @@
-# ROADMAP —— Starweave · 星织 小步演进路线与验收状态（活文档）
+# Starweave · 星织开发路线
 
-> **文档状态**：活文档（最后更新：`2026-12-22`）  
-> **状态取值限定**：仅允许使用 `待讨论` / `待确认` / `进行中` / `已验收` / `已调整`。  
-> **执行纪律**：同一时刻最多仅有 1 个小步处于 `进行中`；每步开工前先图后码对齐，完工后汇报架构对齐与实跑结果并等待维护者验收。
+2026-12-23 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
 
----
+## 当前唯一小步 · Step 2 修订验收（待确认）
 
-## 一、全局里程碑总览
+维护者已确认[装配与选择方案](ARCHITECTURE.md#启动和选择)。Layer 0 已重整并通过本地验证与独立复审，**等待维护者验收**。旧原型已在仓库外备份，原型的完整插件生命周期、代理、热卸载及其专属测试不再是首版要求。取舍见 [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md)。
 
-| 阶段 | 目标摘要 | 状态 | 关键交付与验收门禁 |
-| :--- | :--- | :---: | :--- |
-| **Step 0** | 环境勘察、5 张架构图确认、D1–D4 拍板、仓库改名克隆至个人系列与持久化活文档落盘 | `已验收` | 本机环境核实、GitHub 改名 `CyberNova2333/starweave` 并克隆、`AGENTS.md` / `NORTH_STAR.md` / `ARCHITECTURE.md` / `ROADMAP.md` / `ADR-0001` 与双语 AGPLv3 附加条款落盘 |
-| **Step 1** | Day 0 仓库规范、本地离线护栏接电（含负向拦截实测）、`tools/check_all.py`（Tier 1~3 骨架）、`.github/workflows/ci.yml` 与最小无头测试框架 | `已验收` | 已完成双端推送、对齐标准 README 格式与 v1.0.0 规范，Tier 1~3 全绿与 6 项负向拦截通过 |
-| **Step 2** | Layer 0 微内核与跨语言契约层（`EngineHost`、`PluginRegistry`、四类扩展原语、`contracts/*`）+ 内核与 ABI 单测 | `待确认` | **当前聚焦小步**（先图后码方案待确认）；`addons/starweave/engine/kernel/` + `contracts/` + 单测全绿 |
-| **Step 3** | Layer 1 + Layer 2 零维度核心与服务 + 第三方插件适配器（先实测 Godot 4.8 兼容性）+ 契约一致性测试套与黄金夹具 | `待讨论` | `core.*` + `service.*` + `adapters/`（含 `fallback`）+ `verify_*_contract` 全绿 |
-| **Step 4** | Layer 3 玩法模块（`modules/world_2d` 与 `modules/battle_ut`）+ 无头探索与战斗全链路探针 | `待讨论` | 探索组件、`WorldReturnSnapshot`、同步 FSM、多敌人、弹幕池与无头探针全绿 |
-| **Step 5** | 最小中性沙盒 `samples/`（2 房间 + NPC 对话 + 存档点 + 1 场完整中性遭遇战 + 战后精确返图与读档还原）+ 下游接入与非程序协作指南 | `待讨论` | 中性沙盒可玩可测、Tier 1~3 全绿、下游挂载与策划/文案/美术协作文档齐备 |
-| **Step 6+（远期）** | 首个原生 GDExtension 加速插件（Rust `gdext`，如 `battle_ut:bullet_solver`）与未来 3D 平行模块 `modules/world_3d` | `待讨论` | 同一套 Contract Conformance Suite 在 GDScript 与 Rust 实现上 100% 通过且可无缝 `fallback` |
+### 交接与复验
 
----
+| 旧测试关注点 | 现在要守住的行为 | 复验入口 |
+| --- | --- | --- |
+| 宿主启停和登记失败 | 整批检查成功后才开放选择。失败可重试，重复启动不改变结果，信号发出时已经锁定。入口之间互不干扰 | [入口测试](../../tests/unit/kernel/test_engine_host.gd) |
+| 登记表和实现选择 | 默认策略可单独工作。名称只在本组内有效，空白和重复登记不改原值，点名不存在的实现时选择失败 | [候选清单测试](../../tests/unit/kernel/test_implementation_set.gd) |
+| 服务调用、事件与状态隔离 | 在真实场景树中用替身切房和切换战斗。直接调用进度接口，用信号通知观察者。切换失败保留当前房间和进度 | [装配示例](../../tests/unit/kernel/test_native_wiring.gd) |
+| 分层和跨语言边界 | 跨模块只引用公开接口，领域独立于场景，服务可用原生节点，第三方只由适配器接入，跨语言约束仅检查正式契约 | [架构检查](../../tools/checks/arch_contracts.py)与[正反例](../../tests/tools/test_tier1_guards.py) |
 
-## 二、当前及下一步细化验收清单
+在仓库根目录运行 `python3 tools/check_all.py` 复验三层门禁。另已在空 Godot 4.8 工程中单独启用插件并启动入口。这里的地图和战斗只验证选择与状态归属，完整玩法留到 Step 4。
 
-### Step 0：环境核查、架构对齐与持久化蓝图落盘（状态：`已验收`）
+**接手顺序。** 按[协作约定](../../AGENTS.md)读完活文档。维护者验收并明确进入 Step 3 后，先提交 L1、L2 的分工图、接口与验收方案，确认后再写代码。
 
-- [x] 本机环境核实：`Godot 4.8.stable.official.6b1d9928d`（Standard）、`Python 3.15.3`、`rustc/cargo 1.100.0`、`cmake 3.28.3`、`g++ 13.3.0` / `clang++ 18.1.3`
-- [x] 5 张核心架构图讲解并获维护者确认
-- [x] D1–D4 决策拍板并记录至 `docs/adr/ADR-0001-architecture-and-governance-baseline.md`
-- [x] GitHub 仓库重命名为 `CyberNova2333/starweave` 并克隆至个人系列，配置本地 SSH 签名身份
-- [x] 中英双语 AGPLv3 附加条款（v1.6.7-r4）、实施指南、`ASSETS_LICENSES.md` 与 `meta.json` 落盘
-- [x] `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` / `NORTH_STAR.md` / `ARCHITECTURE.md` / `ROADMAP.md` 落盘
-- [x] 维护者已验收 Step 0 落盘文件，正式进入 Step 1 方案评审
+## 阶段与交付顺序
 
----
+| 阶段 | 状态 | 交付与验收重点 |
+| --- | --- | --- |
+| Step 0 · 立项 | 已验收 | 仓库、许可、蓝图与决策记录。架构后续调整见 ADR-0004 |
+| Step 1 · 工程基础 | 已验收 | 本地钩子、三层门禁、CI、双语入口及正反例测试 |
+| Step 2 · 原方案 | 已调整 | 原型取舍见 [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) |
+| Step 2 · 修订 | 待确认 | 常驻入口、启动时登记、按需选择和配套测试已完成，待维护者验收 |
+| Step 3 · L1、L2 与适配 | 待讨论 | 先建领域与内容模型，再做原生服务和必要适配。验证任务、存档迁移、内容包兼容、最小场景和默认实现。用同一套动作接入实体输入与默认虚拟触控，覆盖焦点切换、后台暂停与恢复。从实际公开能力开始写用户文档 |
+| Step 4 · L3 玩法 | 待讨论 | 完整 2D 探索与弹幕回合战斗。另做一张不同移动方式的 2D 地图和一种最小战斗实现。实测切图往返、逐场选玩法、结算与中断。同步写玩法示例 |
+| Step 5 · L4 集成与创作 | 待讨论 | 中性沙盒串起对话、任务、地图、战斗和存读档。用 Godot 制作玩家房间，导出、重启加载、调整覆盖顺序并验证缺包时原档受保护。上线 VitePress 文档站 |
+| 首版发布前 · 混编与交付 | 待讨论 | 用 Rust / GDExtension 实现一个真实公开策略，与 GDScript 跑相同契约测试。移除扩展复验默认路径。用发布包和文档从空工程复现沙盒，完成下方跨平台实测 |
+| 远期 | 待讨论 | 代码插件与 Mod、复杂任务编排、3D 世界。首版只记接入位置，不创建实现或空壳 |
 
-### Step 1：Day 0 仓库规范、本地护栏接电与三层门禁骨架（状态：`已验收`）
+## 首版跨平台验收
 
-> **设计确认与决策沉淀**：详见 `docs/adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md`。
+选定桌面端和至少一种移动端，记录系统、设备、屏幕和输入方式。两端使用同一份沙盒内容，各自跑完下面的流程。具体系统和机型在验收前确定，支持范围按实测记录公布。
 
-- [x] **仓库标准元数据与基础文件**：
-  - `.github/repo-standard.json`（CyberNova 仓库标准 v1：`repository: "CyberNova2333/starweave"`、`category: "framework"`、`license: "AGPL-3.0-only"`、双语 README 声明、`workflows.ci`）
-  - 双语 `README.md` 与 `README.en.md`（已替换旧占位名称，同步项目定位、五层架构、许可说明与三层门禁命令）
-  - `THIRD_PARTY_NOTICES.md`（与根目录 `ASSETS_LICENSES.md` 第三、四分区保持指向与对账一致）
-  - `.repo-security-allowlist.json`（初始为空列表，Schema 限定仅允许 `tests/fixtures/` 精确 `sha256` + `reason`）
-  - `.editorconfig`、`.gitattributes`、完善 `.gitignore`、`.gitmessage.txt`
-  - 最小 `project.godot`（Godot 4.8 Standard + `gl_compatibility` 渲染器，不含业务脚本）
-- [x] **一键接电与离线本地 Git Hooks（纯 Python 3 标准库）**：
-  - `tools/setup_repo.py`：完成本机接电（`core.hooksPath = tools/repo_maintenance_hooks`、`commit.template = .gitmessage.txt`、`Python 3.15.3` / `Godot 4.8.stable` / SSH 签名自检）
-  - `tools/repo_maintenance_hooks/{pre-commit,commit-msg,pre-push}`：复用 `tools/checks/` 共享规则，实现暂存区 blob 扫描、Conventional Commits 中文标题校验与待推送历史及白名单核验
-  - **负向拦截实测**：在隔离 Git 沙盒完成 6 项真实阻断实测（`*.tscn.tmp` 脏文件、伪造密钥、五层越界依赖、非法提交标题、`pre-push` 历史泄露与白名单越权、Tier 2 孤立语法错误 `.gd`），测试后已自动清理临时目录
-- [x] **统一三层门禁脚本 `tools/check_all.py`（纯 Python 3 标准库 + Godot 4.8 CLI）**：
-  - **Tier 1（`--fast`）**：五大模块 `tools/checks/{security_hygiene,repo_governance,license_audit,arch_contracts,antipatterns}.py` 覆盖 28 条规则，含 8 条零豁免反模式黑名单
-  - **Tier 2**：执行 `godot --headless --import --path .` + `tests/headless/verify_scripts.gd` 全量第一方 `.gd` 编译解析校验，严格捕获 `SCRIPT ERROR`、`Parse Error` 与资源加载失败
-  - **Tier 3**：执行 `tests/tools/test_tier1_guards.py`（11 项 `unittest` 正反例）与零依赖 GDScript 测试运行器 `tests/headless/run_tests.gd`（含 `StarweaveTestCase` 与冒烟套件，8 项断言全绿）
-- [x] **CI 工作流 `.github/workflows/ci.yml`**：
-  - 仅依赖固定 40 位 SHA 的 `actions/checkout`（`persist-credentials: false`）与 `actions/setup-python`，官方 Releases 直下 Godot `4.8.stable` 并执行 SHA-256 + SHA-512 双哈希校验，顶层 `permissions: { contents: read }` + `concurrency` + 规范中文 Job 命名 + `timeout-minutes: 20`
-- [x] 维护者已验收 Step 1（含按 `weftale` 规范重写双语 README 并升级 `GOV-003` 文件断链检查），正式进入 Step 2「先图后码」设计评审
+- [ ] 用桌面输入和移动端默认虚拟控件分别完成移动、交互、菜单选择与战斗。手机能同时移动和按动作键，界面适配安全区域，菜单操作不触发场景动作。
+- [ ] 切换地图后存档、重启、读档，核对房间、队伍和任务进度。
+- [ ] 移动或战斗时切到后台再返回。按游戏规则恢复，角色不会自行移动，战斗结果只结算一次。
 
----
+## 等到对应阶段再决定
 
-### Step 2：Layer 0 微内核与跨语言契约层（当前聚焦项，状态：`待确认`）
+- **Step 3** 实测对话与相机候选插件（`godot-dialogue-manager`、`phantom-camera`）在 Godot 4.8 的兼容性。决定存档格式、版本迁移及完整性方案。确定玩家包的数据格式、依赖、授权与兼容判据。
+- **Step 4** 确认探索和战斗接口细节。保留地图返回信息、战斗请求与结果的分工，具体字段随用例确定。
+- **Step 5 前** 确认默认图标、字体等资产的来源和许可，先登记再引入。
 
-> **开工前置门禁**：先向维护者呈现 Layer 0 目录映射、类图、生命周期序列图、四类扩展原语与 `contracts/*` ABI 接口契约，待确认关键取舍后再落盘 `addons/starweave/`。
+## 使用者文档
 
-- [ ] `addons/starweave/plugin.cfg` 与极简 `addons/starweave/plugin.gd`（`@tool extends EditorPlugin`）
-- [ ] `addons/starweave/engine/contracts/`（纯 `ClassDB + Variant` 最小公分母 ABI，自包含零依赖 `kernel/`）
-- [ ] `addons/starweave/engine/kernel/`（`EngineHost`、`PluginRegistry` 确定性 DAG 拓扑排序与失败逆序回滚、`Service` / `ImplSlot` / `PipelineSlot` / `EventBus`）
-- [ ] `tests/unit/kernel/` 无头单测（DAG 环/缺依赖/可选依赖/`api_major`、启动回滚、`ImplSlot` `SINGLE` 回落与 `MULTI` 分派、`PipelineSlot` 短路、`EventBus` 只读载荷隔离）
-- [ ] `python3 tools/check_all.py` 全量三层门禁全绿（含 `ARCH-001`~`004`、`LIC-002`、`ANTI-*`、Tier 2 与 Tier 3）
+Step 3 随公开接口积累 Markdown，Step 4 补可运行示例，Step 5 在 `docs-site/` 用 VitePress 发布快速开始、游戏开发、内容创作、扩展和 API 指南。教程应让新用户不读内核设计就能制作第一个房间。工程决定继续在 `docs/` 维护，文档站按需链接。
 
----
-
-### Step 2–5 概要预告（细节在各自开工前逐项先图后码展开）
-
-- **Step 2（Layer 0 微内核与契约）**：`addons/starweave/plugin.cfg`、`EngineHost`、`PluginRegistry`（Manifest 校验 + DAG 拓扑排序 + 失败逆序回滚）、`Service` / `ImplSlot`（`SINGLE` 含 `on_unload` 回落 + `MULTI`）/ `PipelineSlot` / `EventBus`、`contracts/*` 基础 DTO 与契约基类 + 全套内核与 ABI 单测。
-- **Step 3（Layer 1–2 + 适配器 + 契约一致性测试套）**：`core.story`、`core.save`、`core.data`、`core.rpg`、`core.narrative`、`service.ui_input`、`service.audio`、`service.scene`、`service.camera`；实测 Godot 4.8 兼容性后接入 `dialogue_manager` / `phantom_camera` 适配器与内置 `fallback`；落地 `verify_*_contract` 一致性测试套与黄金夹具。
-- **Step 4（Layer 3 玩法模块）**：`modules/world_2d`（组件化探索 + `WorldReturnSnapshot`）与 `modules/battle_ut`（同步 FSM、`BattleContext`、`soul_mode`/`attack_meter`/`bullet_solver`、多敌人、`BattleArena` 令牌 Tween、`BattleHurtBox`、弹幕池、`SafeTextTyper`）+ 无头探针测试。
-- **Step 5（中性沙盒与协作指南）**：`samples/` 最小可玩中性闭环 + 下游游戏仓接入指南 + 策划/文案/美术原生编辑器协作指南。
+Node.js 和 pnpm 仅用于文档站。站点单独构建和部署，依赖不进入插件包、引擎开发环境或三层门禁。站点构建失败单独报告，不影响引擎运行。本阶段不创建站点目录或安装依赖。

@@ -3,13 +3,13 @@
   "repository": "CyberNova2333/starweave",
   "visibility": "public",
   "category": "framework",
-  "description": "面向 Godot 4.8 的五层插件化通用 2D/3D RPG 引擎底座，以 Undertale 风格实时像素探索与弹幕回合混合战斗为第一适配宿主。",
+  "description": "面向 Godot 4.8 的模块化 RPG 引擎底座。游戏控制主场景，内置模块使用原生机制，首版以 2D 像素探索与弹幕回合战斗为目标。",
   "topics": [
     "godot",
     "godot4",
     "gdscript",
     "rpg-engine",
-    "plugin-architecture",
+    "godot-addon",
     "bullet-hell",
     "undertale",
     "gdextension"
