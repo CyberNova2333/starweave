@@ -154,6 +154,169 @@ class FakePhantomCameraHost:
 		parent_cam.zoom = active_pcam.zoom
 
 
+class FakeDialogueResource:
+	extends Resource
+
+	var cues: Dictionary = {}
+	var lines: Dictionary = {}
+
+
+class FakeDialogueResponse:
+	extends RefCounted
+
+	var text: String = ""
+	var next_id: String = ""
+	var is_allowed: bool = true
+	var tags: PackedStringArray = PackedStringArray()
+
+
+class FakeDialogueLine:
+	extends RefCounted
+
+	var id: String = ""
+	var character: String = ""
+	var text: String = ""
+	var next_id: String = ""
+	var tags: PackedStringArray = PackedStringArray()
+	var responses: Array = []
+
+
+class FakeDialogueManager:
+	extends RefCounted
+
+	signal resume_async
+
+	var captured_bridge: Object = null
+	var force_async_on_key: String = ""
+	var force_malformed_on_key: String = ""
+	var on_fetch_cb: Callable = Callable()
+
+	func get_next_dialogue_line(resource: Resource, key: String, extra_game_states: Array = []) -> Variant:
+		var bridge: Object = extra_game_states[0] if (not extra_game_states.is_empty() and extra_game_states[0] is Object) else null
+		captured_bridge = bridge
+		if on_fetch_cb.is_valid():
+			on_fetch_cb.call(key, bridge)
+		if key == force_malformed_on_key and not force_malformed_on_key.is_empty():
+			return {"bad": true}
+		if key == force_async_on_key and not force_async_on_key.is_empty():
+			if bridge != null:
+				bridge.call("add_item", "base:gold", 99)
+			await resume_async
+			if bridge != null:
+				bridge.call("set_flag", "late_async_leak", true)
+			return null
+
+		var cues_map: Dictionary = resource.get("cues")
+		# 模拟上游片段栈弹栈：如 "END|snippet_done" 弹栈继续执行；"end!|snippet_done" 立即终止整段对话
+		var effective_key := key
+		if "|" in key:
+			var segs := key.split("|")
+			if segs[0] == "END!" or segs[0] == "end!" or segs[0] == "@end!":
+				return null
+			if segs[0] == "END" or segs[0] == "end":
+				effective_key = segs[1]
+		var clean_key := effective_key.substr(1) if effective_key.begins_with("@") else effective_key
+		var resolved_key := String(cues_map.get(clean_key, clean_key))
+		if resolved_key == "END" or resolved_key == "end" or resolved_key == "END!" or resolved_key == "end!" or resolved_key.is_empty():
+			return null
+
+		if resolved_key == "snippet_sub":
+			var lsub := FakeDialogueLine.new()
+			lsub.id = "snippet_sub"
+			lsub.character = "旅人"
+			lsub.text = "子片段内容"
+			lsub.next_id = "END|snippet_done"
+			return lsub
+
+		if resolved_key == "snippet_done":
+			var ldone := FakeDialogueLine.new()
+			ldone.id = "snippet_done"
+			ldone.character = "旅人"
+			ldone.text = "回到主对话"
+			ldone.next_id = "END"
+			return ldone
+
+		if resolved_key == "bad_at_next":
+			var lbad := FakeDialogueLine.new()
+			lbad.id = "bad_at_next"
+			lbad.character = "旅人"
+			lbad.text = "指向畸形 next_id"
+			lbad.next_id = "bad@"
+			return lbad
+
+		if resolved_key == "force_end_bang":
+			var lbang := FakeDialogueLine.new()
+			lbang.id = "force_end_bang"
+			lbang.character = "旅人"
+			lbang.text = "直接终止整段对话"
+			lbang.next_id = "@end!"
+			return lbang
+
+		if resolved_key == "snippet_force_end":
+			var lsb := FakeDialogueLine.new()
+			lsb.id = "snippet_force_end"
+			lsb.character = "旅人"
+			lsb.text = "子片段内强制终止"
+			lsb.next_id = "end!|snippet_done"
+			return lsb
+
+		if resolved_key == "1":
+			var line1 := FakeDialogueLine.new()
+			line1.id = "1"
+			line1.character = "旅人"
+			line1.text = "要交换通行证吗？"
+			line1.tags = PackedStringArray(["npc", "trade"])
+
+			var r_trade := FakeDialogueResponse.new()
+			r_trade.text = "交出金币并开启任务门"
+			r_trade.next_id = "@2"
+			r_trade.is_allowed = (
+				bridge != null
+				and bool(bridge.call("has_item", "base:gold", 10))
+				and bool(bridge.call("is_quest_stage", "base:gate", "permitted"))
+			)
+
+			var r_hidden := FakeDialogueResponse.new()
+			r_hidden.text = "隐藏密语"
+			r_hidden.next_id = "@end"
+			r_hidden.is_allowed = bridge != null and bool(bridge.call("has_flag", "secret"))
+			r_hidden.tags = PackedStringArray(["hide_if_disabled"])
+
+			var r_fail_action := FakeDialogueResponse.new()
+			r_fail_action.text = "执行非法动作"
+			r_fail_action.next_id = "@3"
+			r_fail_action.is_allowed = true
+
+			var r_leave := FakeDialogueResponse.new()
+			r_leave.text = "离开"
+			r_leave.next_id = "@end"
+			r_leave.is_allowed = true
+
+			line1.responses = [r_trade, r_hidden, r_fail_action, r_leave]
+			return line1
+
+		if resolved_key == "2":
+			if bridge != null:
+				bridge.call("remove_item", "base:gold", 10)
+				bridge.call("set_flag", "traded", true)
+			var line2 := FakeDialogueLine.new()
+			line2.id = "2"
+			line2.character = "旅人"
+			line2.text = "交易完成！"
+			line2.next_id = "END"
+			return line2
+
+		if resolved_key == "3":
+			if bridge != null:
+				bridge.call("add_item", "base:gold", 50)
+				bridge.call("run_action", "unregistered_cheat_action", {})
+			var line3 := FakeDialogueLine.new()
+			line3.id = "3"
+			line3.text = "不应到达"
+			line3.next_id = "END"
+			return line3
+
+		return null
 
 
 var _stage: Node2D = null
@@ -729,3 +892,277 @@ func test_phantom_camera_host_ownership_handoff_preserves_default_control_across
 	assert_eq(sb_drv.get_phantom_host(), sb_reenter)
 
 
+func test_single_engine_host_combines_camera_and_dialogue_adapters_independently() -> void:
+	# 验证单个 EngineHost 一次性整批锁定双扩展点清单，两项服务独立切换互不干扰
+	var base_defs := {
+		"dialogues": {
+			"base:guard": {
+				"id": "base:guard",
+				"nodes": {
+					"start": {"speaker": "原生守卫", "text": "默认声明式对话", "next": "END"},
+				},
+			},
+		},
+	}
+	var pack_res := PackLoader.new().load_packs("0.1.0", base_defs)
+	assert_true(pack_res.ok)
+	var world := WorldState.new()
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	var focus := FocusStackService.new()
+	var cam_svc := CameraService.new()
+	var dlg_svc := DialogueService.new()
+	var cam := Camera2D.new()
+	var pcam := FakePhantomCamera2D.new()
+	_stage.add_child(focus)
+	_stage.add_child(cam_svc)
+	_stage.add_child(dlg_svc)
+	_stage.add_child(cam)
+	_stage.add_child(pcam)
+
+	var pcam_drv := PhantomCameraDriver.new()
+	var cam_choices := ImplementationSet.new(DefaultCameraDriver.new())
+	assert_error_code(cam_choices.add(&"phantom", pcam_drv), OK)
+
+	var fake_res := FakeDialogueResource.new()
+	fake_res.cues = {"start": "1"}
+	fake_res.lines = {"1": {}, "2": {}, "3": {}}
+	var fake_mgr := FakeDialogueManager.new()
+	var gdm_drv := DialogueManagerDriver.new()
+	assert_error_code(gdm_drv.set_dialogue_manager(fake_mgr), OK)
+	assert_error_code(gdm_drv.register_resource("base:guard", fake_res), OK)
+	var dlg_choices := ImplementationSet.new(DeclarativeDialogueDriver.new(pack_res.registry))
+	assert_error_code(dlg_choices.add(&"dialogue_manager", gdm_drv), OK)
+
+	# 单一 EngineHost 一次性锁定两份清单；重复启动返回 ERR_ALREADY_IN_USE
+	assert_error_code(_host.start([cam_choices, dlg_choices]), OK)
+	assert_error_code(_host.start([dlg_choices]), ERR_ALREADY_IN_USE)
+
+	assert_error_code(cam_svc.bind_driver_set(cam_choices, &"phantom"), OK)
+	assert_error_code(cam_svc.bind_camera(cam), OK)
+	assert_error_code(pcam_drv.bind_phantom_camera(pcam), OK)
+	assert_error_code(dlg_svc.configure(pack_res.registry, world, catalog, null, focus), OK)
+	assert_error_code(dlg_svc.bind_driver_set(dlg_choices, &"dialogue_manager"), OK)
+
+	# 相机切回默认，对话仍保持第三方适配器工作；随后对话再切回默认互不干扰
+	assert_error_code(cam_svc.select_driver(), OK)
+	assert_error_code(dlg_svc.start_dialogue("base:guard", "start"), OK)
+	assert_eq(dlg_svc.get_current_line().speaker, "旅人")
+	assert_error_code(dlg_svc.advance(2), OK)
+
+	assert_error_code(dlg_svc.select_driver(&"missing"), ERR_DOES_NOT_EXIST)
+	assert_eq(dlg_svc.get_active_driver(), gdm_drv)
+	assert_error_code(dlg_svc.select_driver(), OK)
+	assert_error_code(dlg_svc.start_dialogue("base:guard", "start"), OK)
+	assert_eq(dlg_svc.get_current_line().speaker, "原生守卫")
+	assert_error_code(dlg_svc.advance(), OK)
+
+
+func test_dialogue_manager_adapter_staging_fail_closed_async_guard_and_fallback() -> void:
+	# 1. 未安装第三方插件时检测返回 false；缺失 manager / resource / cue 均清晰失败
+	assert_false(DialogueManagerDriver.is_plugin_available())
+	var gdm_drv := DialogueManagerDriver.new()
+	assert_error_code(gdm_drv.set_dialogue_manager(RefCounted.new()), ERR_INVALID_PARAMETER)
+	assert_error_code(gdm_drv.register_resource("", FakeDialogueResource.new()), ERR_INVALID_PARAMETER)
+	assert_error_code(gdm_drv.register_resource("empty", FakeDialogueResource.new()), ERR_INVALID_PARAMETER)
+
+	var fake_res := FakeDialogueResource.new()
+	fake_res.cues = {
+		"start": "1",
+		"async_cue": "async_cue",
+		"malformed_cue": "malformed_cue",
+		"snippet": "snippet_sub",
+		"bad_at_next": "bad_at_next",
+		"force_end_bang": "force_end_bang",
+		"snippet_force_end": "snippet_force_end",
+	}
+	fake_res.lines = {
+		"1": {},
+		"2": {},
+		"3": {},
+		"async_cue": {},
+		"malformed_cue": {},
+		"snippet_sub": {},
+		"snippet_done": {},
+		"bad_at_next": {},
+		"force_end_bang": {},
+		"snippet_force_end": {},
+	}
+	assert_error_code(gdm_drv.register_resource("base:traveler", fake_res), OK)
+	assert_true(gdm_drv.has_resource("base:traveler"))
+
+	# 2. 准备 L1 领域状态、白名单动作、任务状态机与焦点服务，通过 ImplementationSet 装配进 DialogueService
+	var base_defs := {
+		"quests": {
+			"base:gate": {
+				"id": "base:gate",
+				"initial_stage": "locked",
+				"stages": ["locked", "permitted"],
+				"rules": [
+					{
+						"id": "open_permit",
+						"event": "permit_granted",
+						"from_stage": "locked",
+						"to_stage": "permitted",
+						"condition": {},
+						"actions": [],
+					},
+				],
+			},
+		},
+		"dialogues": {
+			"base:fallback": {
+				"id": "base:fallback",
+				"nodes": {
+					"start": {"speaker": "系统", "text": "默认声明式驱动正常工作", "next": "END"},
+				},
+			},
+		},
+	}
+	var pack_res := PackLoader.new().load_packs("0.1.0", base_defs)
+	assert_true(pack_res.ok)
+	var world := WorldState.new()
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	var quests := QuestRunner.new(world, catalog)
+	assert_error_code(quests.load_from_registry(pack_res.registry), OK)
+	var focus := FocusStackService.new()
+	var dlg := DialogueService.new()
+	_stage.add_child(focus)
+	_stage.add_child(dlg)
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, quests, focus), OK)
+
+	var decl_drv := DeclarativeDialogueDriver.new(pack_res.registry)
+	var dlg_choices := ImplementationSet.new(decl_drv)
+	assert_error_code(dlg_choices.add(&"dialogue_manager", gdm_drv), OK)
+	assert_error_code(_host.start([dlg_choices]), OK)
+	assert_error_code(dlg.bind_driver_set(dlg_choices, &"dialogue_manager"), OK)
+
+	# 未注入/未启用 DialogueManager 时返回 ERR_UNCONFIGURED
+	assert_error_code(dlg.start_dialogue("base:traveler", "start"), ERR_UNCONFIGURED)
+
+	# 注入受控替身管理器，测试缺失资源、缺失/畸形 cue 与非法入口结束标记的前置拦截
+	var fake_mgr := FakeDialogueManager.new()
+	assert_error_code(gdm_drv.set_dialogue_manager(fake_mgr), OK)
+	assert_error_code(dlg.start_dialogue("base:unknown", "start"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "missing_cue"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "bad@"), ERR_DOES_NOT_EXIST, "畸形空键 bad@ 不可绕过前置校验")
+	assert_error_code(dlg.start_dialogue("base:traveler", "@"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "END"), ERR_DOES_NOT_EXIST, "入口 cue 不得将 END 当作合法瞬时会话放行")
+	assert_error_code(dlg.start_dialogue("base:traveler", "@end"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "end!"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "@end!"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "END|"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "END|snippet_done"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "end!|snippet_done"), ERR_DOES_NOT_EXIST)
+	var existing_res := "res://project.godot"
+	assert_error_code(dlg.start_dialogue("base:traveler", "%s@end" % existing_res), ERR_DOES_NOT_EXIST, "入口 cue 禁止借真实资源前缀绕过结束标记拦截")
+	assert_error_code(dlg.start_dialogue("base:traveler", "%s@end!" % existing_res), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "%s@missing_cue" % existing_res), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.start_dialogue("base:traveler", "%s@start" % existing_res), ERR_DOES_NOT_EXIST, "入口 cue 禁止跨资源 @ 前缀注入")
+
+	# 3. 条件未满足：选项 0 禁用，隐藏密语被 #hide_if_disabled 过滤，选禁用项返回 ERR_UNAUTHORIZED
+	assert_error_code(dlg.start_dialogue("base:traveler", "start"), OK)
+	assert_eq(focus.get_active_context(), &"dialogue")
+	assert_error_code(gdm_drv.register_resource("base:other", fake_res), ERR_BUSY, "会话进行中禁止修改资源表")
+	var line1 := dlg.get_current_line()
+	assert_eq(line1.speaker, "旅人")
+	assert_eq(line1.tags, PackedStringArray(["npc", "trade"]))
+	assert_eq(line1.choices.size(), 3, "带 #hide_if_disabled 标签且未满足条件的选项必须隐藏")
+	assert_eq(int(line1.choices[0]["index"]), 0, "可见选项须补齐连续 index 契约键")
+	assert_eq(int(line1.choices[1]["index"]), 1)
+	assert_eq(int(line1.choices[2]["index"]), 2)
+	assert_false("dirty" in fake_mgr.captured_bridge, "内部状态键不得以无下划线 dirty 暴露冲突")
+	assert_false("last_error" in fake_mgr.captured_bridge)
+	assert_false(fake_mgr.captured_bridge.has_method("seal"))
+	assert_false(bool(line1.choices[0]["enabled"]))
+	assert_error_code(dlg.advance(0), ERR_UNAUTHORIZED)
+
+	# 4. 动作失败整步回滚：选项 1 先加 50 金币再调未登记动作，权威 WorldState 必须零半提交且留在当前行
+	assert_error_code(dlg.advance(1), ERR_DOES_NOT_EXIST)
+	assert_eq(world.get_item_count("base:gold"), 0, "白名单动作失败必须整步丢弃 staging，不得半提交金币")
+	assert_true(dlg.is_active())
+	assert_eq(dlg.get_current_line().text, "要交换通行证吗？")
+	assert_error_code(dlg.advance(2), OK)
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+
+	# 5. 异步挂起与畸形返回值 Fail-Closed：拒绝返回 ERR_UNAVAILABLE、丢弃 staging 且封存 bridge 防延迟泄漏
+	fake_mgr.force_async_on_key = "async_cue"
+	assert_error_code(dlg.start_dialogue("base:traveler", "async_cue"), ERR_UNAVAILABLE)
+	assert_eq(world.get_item_count("base:gold"), 0, "异步挂起前的暂存写入必须被丢弃")
+	assert_false(dlg.is_active())
+	fake_mgr.resume_async.emit()
+	assert_false(world.has_flag("late_async_leak"), "滞后恢复的异步协程不得经已封存 bridge 写入状态")
+	fake_mgr.force_async_on_key = ""
+
+	fake_mgr.force_malformed_on_key = "malformed_cue"
+	assert_error_code(dlg.start_dialogue("base:traveler", "malformed_cue"), ERR_UNAVAILABLE)
+	fake_mgr.force_malformed_on_key = ""
+
+	# 6. 条件满足后交易提交 + ADR-0007 提交分界线（提交后表现层离树仍返回 OK、只扣一次、归还焦点）
+	assert_error_code(world.add_item("base:gold", 15), OK)
+	var disp := quests.dispatch_event("permit_granted")
+	assert_true(bool(disp["ok"]))
+	assert_error_code(dlg.start_dialogue("base:traveler", "start"), OK)
+	assert_true(bool(dlg.get_current_line().choices[0]["enabled"]))
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:gold" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.advance(0), OK, "适配器推进提交成功后表现层离树仍须返回 OK")
+	assert_eq(world.get_item_count("base:gold"), 5)
+	assert_eq(world.get_flag("traded"), true)
+	assert_false(dlg.is_active())
+	assert_false(gdm_drv.is_session_active(), "提交后离树必须同步取消适配器会话")
+	assert_eq(focus.get_active_context(), &"gameplay")
+	_stage.add_child(dlg)
+
+	# 6b. 无 @ 片段调用栈返回（"END|snippet_done"）、畸形 next_id "bad@" 拒吞错与 _fetch_line 同步重入/取消守卫
+	assert_error_code(dlg.start_dialogue("base:traveler", "snippet"), OK)
+	assert_eq(dlg.get_current_line().text, "子片段内容")
+	assert_error_code(dlg.advance(), OK, "无 @ 的 END|return_id 子片段返回栈应被放行并正常弹栈推进")
+	assert_eq(dlg.get_current_line().text, "回到主对话")
+	assert_error_code(dlg.advance(), OK)
+	assert_false(dlg.is_active())
+
+	assert_error_code(dlg.start_dialogue("base:traveler", "bad_at_next"), OK)
+	assert_error_code(dlg.advance(), ERR_DOES_NOT_EXIST, "畸形 next_id 'bad@' 不得被误判为正常结束")
+	assert_true(dlg.is_active())
+	dlg.cancel_dialogue()
+
+	# R3: godot-dialogue-manager v4 小写结束常量 @end! 与子片段强制终止 end!|return_id 均正常结束会话并归还焦点
+	assert_error_code(dlg.start_dialogue("base:traveler", "force_end_bang"), OK)
+	assert_error_code(dlg.advance(), OK, "小写 @end! 强制终止标记必须正常结束会话")
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+
+	assert_error_code(dlg.start_dialogue("base:traveler", "snippet_force_end"), OK)
+	assert_error_code(dlg.advance(), OK, "子片段内 end!|return_id 必须终结整段会话且不弹栈复活")
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+
+	var reenter_reg_err := [OK]
+	var reenter_start_err := [OK]
+	fake_mgr.on_fetch_cb = func(_k: String, _b: Object) -> void:
+		reenter_reg_err[0] = gdm_drv.register_resource("base:reenter", fake_res)
+		reenter_start_err[0] = gdm_drv.start_session("base:traveler", "start", null)["error"]
+	assert_error_code(dlg.start_dialogue("base:traveler", "start"), OK)
+	assert_error_code(reenter_reg_err[0] as Error, ERR_BUSY, "_fetch_line 期间必须阻止同步改写资源表")
+	assert_error_code(reenter_start_err[0] as Error, ERR_BUSY, "_fetch_line 期间必须阻止同步重入 start_session")
+	fake_mgr.on_fetch_cb = func(_k: String, _b: Object) -> void:
+		gdm_drv.cancel_session()
+	assert_error_code(dlg.advance(1), ERR_UNAVAILABLE)
+	assert_eq(gdm_drv.get_current_line(), null, "推进期间被同步取消后不得残留幽灵行")
+	fake_mgr.on_fetch_cb = Callable()
+	dlg.cancel_dialogue()
+
+	# 7. 同清单内切回内置 DeclarativeDialogueDriver（模拟移除第三方插件后的完整默认路径）
+	assert_error_code(dlg.select_driver(), OK)
+	assert_eq(dlg.get_active_driver(), decl_drv)
+	assert_error_code(dlg.start_dialogue("base:fallback", "start"), OK)
+	assert_eq(dlg.get_current_line().text, "默认声明式驱动正常工作")
+	assert_error_code(dlg.advance(), OK)
+	assert_false(dlg.is_active())
