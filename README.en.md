@@ -15,7 +15,7 @@
 
 Starweave is a modular RPG framework for **Godot 4.8 Standard**, distributed as a Godot add-on under `addons/starweave/`. Its first target is Undertale / UTY-style 2D pixel exploration and turn-based combat with real-time bullet patterns. Characters, items, story progress and saves stay independent of how a map is drawn, leaving room for other 2D and 3D games.
 
-**Development status** — Steps 0 and 1 are complete. The [Step 2 revision](docs/architecture/ROADMAP.md) is implemented and awaits maintainer acceptance. The [wiring tests](tests/unit/kernel/test_native_wiring.gd) use test doubles to show how the entry node stays alive and how a game chooses each map and encounter. The full gameplay features below are first-release goals.
+**Development status** — Steps 0, 1 and the [Step 2 revision](docs/architecture/ROADMAP.md) are accepted, and Step 3 (L1 domain models and L2 native services) is entering design review. The [wiring tests](tests/unit/kernel/test_native_wiring.gd) use test doubles to show how the entry node stays alive and how a game chooses each map and encounter. The full gameplay features below are first-release goals.
 
 ## How games will use Starweave
 

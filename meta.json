@@ -52,11 +52,11 @@
     ]
   },
   "roadmap": {
-    "stage": "Step 2 · Layer 0 重整完成，待维护者验收",
-    "stageEn": "Step 2 · Layer 0 revision awaiting maintainer acceptance",
+    "stage": "Step 2 已验收 · Step 3 方案评审中",
+    "stageEn": "Step 2 accepted · Step 3 design review",
     "milestone": {
-      "zh": "Step 0、Step 1 已验收。Step 2 已实现常驻入口和独立的候选清单，用测试替身验证按地图和遭遇选择实现。领域与原生服务待 Step 3 评审。",
-      "en": "Steps 0 and 1 are complete. Step 2 adds a persistent entry node and separate choices for each extension point. Tests use stand-ins for maps and encounters. Domain and scene services await Step 3 design review."
+      "zh": "Step 0 至 Step 2 已验收。Layer 0 已实现常驻入口与独立候选清单，用测试替身验证按地图和遭遇选择实现。下一步进入 Step 3（L1 领域与 L2 原生服务）设计评审。",
+      "en": "Steps 0 to 2 are accepted. Layer 0 delivers a persistent entry node and separate implementation sets per extension point, verified with stand-ins for maps and encounters. Next is Step 3 design review for L1 domain models and L2 native services."
     }
   },
   "additionalTermsConsent": {
