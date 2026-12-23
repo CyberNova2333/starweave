@@ -4,8 +4,8 @@
   "slug": "starweave",
   "name": "Starweave · 星织",
   "title": {
-    "zh": "Starweave · 星织 — 基于 Godot 4.8 的五层插件化通用 2D/3D RPG 引擎底座",
-    "en": "Starweave — Five-Layer Pluginized General 2D/3D RPG Engine Foundation for Godot 4.8"
+    "zh": "Starweave · 星织 — 面向 Godot 4.8 的模块化 RPG 引擎底座",
+    "en": "Starweave — A Modular RPG Framework for Godot 4.8"
   },
   "visibility": "public",
   "status": "active",
@@ -18,7 +18,7 @@
     "Godot 4.8",
     "GDScript",
     "GDExtension",
-    "Rust (Reserved)",
+    "Rust (planned GDExtension verification)",
     "Python 3"
   ],
   "tags": [
@@ -26,39 +26,41 @@
     "godot4",
     "gdscript",
     "rpg-engine",
-    "plugin-architecture",
+    "godot-addon",
     "bullet-hell",
     "undertale",
     "gdextension"
   ],
   "summary": {
-    "zh": "基于 Godot 4.8 的五层插件化通用 RPG 引擎底座，以 Undertale 风格实时像素探索与弹幕回合混合战斗为第一适配宿主，零维度核心向通用 2D/3D RPG 平滑演进。",
-    "en": "Five-layer pluginized general RPG engine foundation for Godot 4.8, targeting Undertale-style 2D pixel exploration and real-time bullet-hell hybrid combat as its first host while keeping a dimension-agnostic core ready for 2D/3D RPG evolution."
+    "zh": "面向 Godot 4.8 的模块化 RPG 引擎底座。游戏控制主场景，内置模块使用原生机制，首版以 2D 像素探索与弹幕回合战斗为目标。",
+    "en": "A modular RPG framework for Godot 4.8. Games own the main scene and use native Godot services. The first release targets 2D pixel exploration and turn-based combat with real-time bullet patterns."
   },
   "highlights": {
     "zh": [
-      "五层单向依赖插件化架构：微内核与跨语言契约（Layer 0）、零维度 RPG 领域与引擎服务（Layer 1–2）与 2D/3D 玩法模块及第三方隔离层（Layer 3）清晰解耦",
-      "严格遵循 Godot 原生 ClassDB + Variant 最小公分母 ABI，默认 Godot 4.8 Standard + GDScript 完整 fallback 兜底，平滑预留 Rust（gdext）等原生扩展加速槽",
-      "标准 Godot 插件包形态（addons/starweave/）接入下游游戏，结合自定义 Resource（.tres）、标准预制体、声明式剧本与极简 @tool 辅助打造非程序友好的原生创作工作台",
-      "纯 Python 3 标准库 + Godot 4.8 无头 CLI 构建本地与 CI 共用的三层质量门禁与实现无关契约一致性测试体系"
+      "五层设计将角色、剧情和存档与地图表现分开，场景服务直接使用 Godot 节点",
+      "游戏在启动时登记可用实现，按地图选择探索方式，按遭遇选择战斗玩法",
+      "首版计划提供可替换的虚拟触控，在桌面端和至少一种移动端实测同一段玩法",
+      "首版规划用 Godot 制作房间和任务，导出玩家数据包与资源包",
+      "默认采用 GDScript，首版发布前独立验证 Rust 扩展与公开接口的兼容性"
     ],
     "en": [
-      "Strict five-layer unidirectional plugin architecture separating the microkernel and cross-language contracts (Layer 0), dimension-agnostic RPG domain and engine services (Layers 1–2), and 2D/3D gameplay modules plus third-party adapters (Layer 3)",
-      "Adheres to Godot's ClassDB + Variant lowest-common-denominator ABI with complete GDScript fallbacks on Godot 4.8 Standard while reserving native acceleration slots (Rust/gdext preferred)",
-      "Distributed as a standard Godot plugin package (addons/starweave/) turning the native Godot 4.8 editor into a designer-friendly workbench via custom Resources (.tres), prefabs, declarative scripts, and minimal @tool helpers",
-      "Unified three-tier quality gates and implementation-agnostic contract conformance testing powered purely by Python 3 stdlib and Godot 4.8 headless CLI"
+      "Five layers separate characters, story and saves from map presentation while scene services use Godot nodes directly",
+      "Games register implementations at startup and choose exploration per map and combat per encounter",
+      "Replaceable on-screen controls and gameplay checks on desktop and at least one mobile platform are planned for the first release",
+      "The first release targets Godot authoring and export of rooms and quests as player data and resource packs",
+      "GDScript defaults with a separate Rust extension test planned before the first release"
     ]
   },
   "roadmap": {
-    "stage": "Step 2 · Layer 0 微内核与契约设计中",
-    "stageEn": "Step 2 · Designing Layer 0 microkernel & cross-language contracts",
+    "stage": "Step 2 · Layer 0 重整完成，待维护者验收",
+    "stageEn": "Step 2 · Layer 0 revision awaiting maintainer acceptance",
     "milestone": {
-      "zh": "Step 0 持久化蓝图与 Step 1 仓库规范、离线 Git Hooks 与三层门禁骨架均已验收落盘，当前进入 Step 2 Layer 0 微内核（EngineHost / PluginRegistry / 四类扩展原语）与 ClassDB+Variant 契约层设计。",
-      "en": "Steps 0 and 1 (living blueprint, repository governance, offline Git hooks, and three-tier verification engine) are accepted; currently designing Step 2 Layer 0 microkernel (EngineHost, PluginRegistry, extension primitives) and ClassDB+Variant contracts."
+      "zh": "Step 0、Step 1 已验收。Step 2 已实现常驻入口和独立的候选清单，用测试替身验证按地图和遭遇选择实现。领域与原生服务待 Step 3 评审。",
+      "en": "Steps 0 and 1 are complete. Step 2 adds a persistent entry node and separate choices for each extension point. Tests use stand-ins for maps and encounters. Domain and scene services await Step 3 design review."
     }
   },
   "additionalTermsConsent": {
     "CyberNova": true
   },
-  "updatedAt": "2026-12-22"
+  "updatedAt": "2026-12-23"
 }

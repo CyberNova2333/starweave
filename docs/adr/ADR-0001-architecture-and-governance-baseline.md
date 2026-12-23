@@ -1,7 +1,7 @@
 # ADR-0001：确立 Starweave · 星织 命名、插件形态、许可体系与跨语言演进基线
 
 - **日期**：`2026-12-22`
-- **状态**：已拍板（Accepted）
+- **状态**：部分有效。D1、D2 继续有效。D3、D4 的混编范围和时间已由 [ADR-0004](ADR-0004-native-modules-and-extension-boundaries.md) 修订。
 - **决策者**：CyberNova（项目作者与维护者）
 - **关联文档**：`docs/blueprint/NORTH_STAR.md`、`docs/architecture/ARCHITECTURE.md`、`docs/architecture/ROADMAP.md`
 
@@ -9,7 +9,7 @@
 
 ## 一、背景
 
-项目需要从零构建一个独立维护的 Godot 4.8 插件化 RPG 引擎底座：近期主力支撑 Undertale / UTY 体量的 2D 实时像素探索与实时弹幕回合混合战斗原创同人游戏，中远期在不改写零维度核心的前提下平滑演进为通用 2D/3D RPG 引擎。立项前需先对 4 项根本性架构与治理边界（D1–D4）做一次性明确决策，避免后续返工。
+项目在独立仓库维护，首个目标是支持 Undertale / UTY 风格的 2D 实时探索与弹幕回合战斗。长期希望复用角色、剧情和存档等领域逻辑，支持更多 2D 与 3D RPG。立项时先确定名称与许可、交付方式、混编验证和原生扩展方向。
 
 ---
 
@@ -37,27 +37,13 @@
   - **收益**：引擎仓内部与下游游戏仓共享 100% 一致的 `res://addons/starweave/...` 路径，支持 `git submodule` / `git subtree` / 发布包干净挂载与升级，原生兼容 Godot 编辑器插件启用开关与 `@tool` 辅助。
   - **代价**：引擎仓内部文件路径比根目录方案多一层 `addons/starweave/` 前缀，但在跨仓复用与升级隔离上的收益远超路径长度成本。
 
-### D3：首期多语言混编验证深度
+### D3、D4：默认宿主与混编验证（2026-12-23 修订适用范围）
 
-- **候选方案**：
-  1. 首期全 GDScript 实现 + Tier 1 ABI 静态护栏 + Tier 3 契约一致性测试套（Contract Conformance Suite）兜底；
-  2. 在 Step 2/3 同步落地 1 个极简原生 GDExtension 示例插件实跑。
-- **最终决定**：采用 **方案 1（首期全 GDScript + ABI 静态护栏 + 契约一致性测试套）**；真实原生加速插件留待 Step 5 沙盒闭环验收后再独立推进（Step 6+）。
-- **取舍与代价**：
-  - **收益**：Step 1–5 主线聚焦架构正确性与核心玩法闭环，CI 保持纯 Python 3 标准库 + Godot 4.8 极简轻量，不受原生三方绑定版本追更或跨平台编译产物拖慢节奏；从 Day 0 通过静态 ABI 检查与实现无关契约测试套锁死跨语言可替换性。
-  - **代价**：首个真实 `.gdextension` 动态库加载与 `on_unload` 热卸载回落将在 Step 6+ 才进行首次实跑验证。
-
-### D4：首选原生扩展语言预留
-
-- **候选方案**：Rust（`gdext`）vs C++（`godot-cpp`）vs C#（Godot .NET）。
-- **最终决定**：默认宿主固定为 **Godot 4.8 Standard**，未来原生扩展首选预留 **Rust（`gdext`）**；同时严格通过 `ClassDB + Variant` 最小公分母 ABI 保持对 C++ 与 Godot 4.8 .NET（C#）下游的兼容。
-- **取舍与代价**：
-  - **收益**：不强迫策划/美术切换 Godot .NET 或安装 .NET 运行时；Rust 无 GC 停顿，契合密集弹幕求解与热点计算，且具备现代依赖管理与安全优势；同时遵守“任何原生扩展槽位必配完整 GDScript `fallback`”铁律。
-  - **代价**：未来接入 Rust `gdext` 时需核对 Godot 4.8 对应的 GDExtension API 绑定版本。
-
----
+- 采用 Godot 4.8 Standard。策划、美术与普通游戏开发者可直接使用 GDScript 默认实现。
+- 原生扩展首选 Rust（`gdext`）。首版发布前用一个真实扩展验证公开契约，具体进度见[路线图](../architecture/ROADMAP.md)。C++ 与 C# 是互操作目标，各语言的实际兼容性须分别验证。
+- 对外跨语言接口使用 Godot `ClassDB + Variant`。脚本内部可以使用自然的语言类型。原生或第三方增强须配完整 GDScript 默认实现。
+- 取舍是首版增加一项独立的原生构建验证，普通创作与三层门禁仍不依赖原生编译链。
 
 ## 三、后续影响
 
-- Step 1 起所有第一方代码、静态护栏与测试统一锚定 `addons/starweave/` 目录与 `AGPL-3.0-only` + v1.6.7-r4 规则；
-- 任何需要变更上述 4 项基线的提议，必须提出新 ADR（`ADR-0002+`）并同步修订 `NORTH_STAR.md`、`ARCHITECTURE.md` 与 `ROADMAP.md`。
+变更已确认的基线时，先请维护者确认，更新蓝图、架构与路线图，并用新 ADR 指明哪些决定被替代。
