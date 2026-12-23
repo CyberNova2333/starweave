@@ -52,15 +52,15 @@
     ]
   },
   "roadmap": {
-    "stage": "Step 3B 已验收 · 推进 Step 3C",
-    "stageEn": "Step 3B accepted · advancing Step 3C",
+    "stage": "Step 3 已验收 · Step 4 待讨论",
+    "stageEn": "Step 3 accepted · Step 4 in design discussion",
     "milestone": {
-      "zh": "Step 0 至 Step 3B 已验收（ADR-0006/0007）：完成 L1 领域与声明式对话、原生只读阶段快照、装配截止一次性候选清单、领域提交分界线及 7 项 L2 原生服务与自适应虚拟触控；当前推进 Step 3C 轻量可选适配器与首批用户指南。",
-      "en": "Steps 0 through 3B are accepted (ADR-0006/0007): L1 domain & declarative dialogue, native read-only quest snapshots, assembly-cutoff one-shot driver sets, unified commit boundary, and 7 L2 native services with adaptive touch controls; advancing to Step 3C optional adapters and user guides."
+      "zh": "Step 0 至 Step 3（L1 领域与内容模型、7 项 L2 原生服务与自适应虚拟触控、零内嵌 L3 可选适配器及 docs/guide/ 首批用户指南）已全部验收，当前进入 Step 4 探索与战斗玩法架构讨论阶段。",
+      "en": "Steps 0 through 3 (L1 domain & content models, 7 L2 native services with adaptive touch controls, zero-bundled L3 optional adapters, and initial user guides under docs/guide/) are accepted; Step 4 exploration and combat gameplay design discussion is underway."
     }
   },
   "additionalTermsConsent": {
     "CyberNova": true
   },
-  "updatedAt": "2026-12-23"
+  "updatedAt": "2026-12-24"
 }

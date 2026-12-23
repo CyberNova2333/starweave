@@ -15,7 +15,7 @@
 
 Starweave is a modular RPG framework for **Godot 4.8 Standard**, distributed as a Godot add-on under `addons/starweave/`. Its first target is Undertale / UTY-style 2D pixel exploration and turn-based combat with real-time bullet patterns. Characters, items, story progress and saves stay independent of how a map is drawn, leaving room for other 2D and 3D games.
 
-**Development status** — Steps 0 through [Step 3B (L1 domain & declarative dialogue, 7 L2 Godot native services with adaptive default touch controls)](docs/architecture/ROADMAP.md) are accepted, and Step 3C (zero-bundled optional third-party adapters and first batch of user guide Markdown docs) is up next. Run the [wiring tests](tests/unit/kernel/test_native_wiring.gd), `tests/unit/core/`, and `tests/unit/services/` suites to inspect delivered capabilities; full gameplay, the drop-in default runtime entry, and authoring tools follow the roadmap.
+**Development status** — Steps 0 through [Step 3 (L1 domain & saves, 7 L2 native services with adaptive default touch controls, zero-bundled L3 optional adapters, and initial user guides)](docs/architecture/ROADMAP.md) are accepted, and Step 4 (L3 2D exploration and real-time bullet-pattern turn-based combat) is now in architecture design discussion. Run the [wiring tests](tests/unit/kernel/test_native_wiring.gd), `tests/unit/core/`, `tests/unit/services/`, and `tests/unit/adapters/` suites to inspect delivered capabilities; full gameplay, the drop-in default runtime entry, and authoring tools follow the roadmap.
 
 ## How games will use Starweave
 
@@ -24,7 +24,7 @@ Starweave is a modular RPG framework for **Godot 4.8 Standard**, distributed as 
 - **Use the same gameplay on desktop and mobile.** Games can replace the default on-screen controls. Release testing will cover exploration, combat, saving, loading and resuming on desktop and at least one mobile platform.
 - **Create content in Godot.** Game teams use scenes, resources and scripts directly. Players can build rooms and quests within the limits set by the game author, export data and resource packs, and load them on the next launch. Player-installed code extensions are planned for a later release.
 
-GDScript defaults let teams create and playtest without installing Rust or .NET. A separate Rust GDExtension integration test is planned before the first release. User guides will start in Step 3 and be published with VitePress in Step 5.
+GDScript defaults let teams create and playtest without installing Rust or .NET. A separate Rust GDExtension integration test is planned before the first release. User guides start in Step 3 and will be published with VitePress in Step 5.
 
 ## Quick Start
 
@@ -50,6 +50,7 @@ The engineering documents are in Simplified Chinese.
 
 | Topic | Documents |
 | --- | --- |
+| User guides (quick start, domain & saves, services & optional adapters) | [User Guide Index (ZH)](docs/guide/index.md) · [Getting Started (ZH)](docs/guide/getting-started.md) |
 | Goals and long-term principles | [North Star](docs/blueprint/NORTH_STAR.md) · [Collaboration guide](AGENTS.md) |
 | Layer responsibilities, scene changes, combat results and player packs | [Architecture](docs/architecture/ARCHITECTURE.md) · [Design rationale](docs/adr/ADR-0004-native-modules-and-extension-boundaries.md) |
 | Current scope and acceptance criteria | [Roadmap](docs/architecture/ROADMAP.md) · [Quality gates](docs/adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md) |

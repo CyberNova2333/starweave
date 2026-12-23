@@ -1,14 +1,15 @@
 # Starweave · 星织开发路线
 
-2026-12-23 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
+2026-12-24 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
 
-## 当前唯一小步 · Step 3C 轻量可选第三方适配器与首批用户指南（待讨论）
+## 当前唯一小步 · Step 4 L3 探索与战斗玩法（待讨论）
 
-Step 3A 与 Step 3B 均已验收提交。当前准备推进 Step 3C，先按「先图后码」提交设计方案待维护者确认：
+Step 0 至 Step 3（Step 3A、Step 3B、Step 3C）均已正式验收提交。当前进入 Step 4「先图后码」架构讨论阶段，待维护者确认探索与战斗接口细节及分步拆分方案后再动代码：
 
 - **Step 3A（已验收）**：L0 `SaveStorageContract` 跨语言存储契约 + L1 领域与内容模型（`core/content`、`core/world_state`、`core/narrative`、`core/save`）及无头契约单测套件。
 - **Step 3B（已验收）**：L1 叙事对话领域归位（`DialogueLineView`、`DeclarativeDialogueDriver`、`QuestRunner.get_stages_snapshot()` 原生只读快照）与 7 项 L2 原生服务（`focus`、`lifecycle`、`input` 含自适应默认虚拟触控、`audio`、`transition`、`camera`、`dialogue`）及最小场景无头测试（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)、[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）。
-- **Step 3C（待讨论）**：按 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 与 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md) 在 `adapters/` 落地不内嵌第三方源码的 `phantom-camera` / `godot-dialogue-manager` 轻量可选适配胶水，并随已验收公开能力起稿第一批用户指南 Markdown（暂不建 VitePress 站点工程）。
+- **Step 3C（已验收）**：按 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 与 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md) 在 `adapters/` 落地零内嵌第三方源码的 `PhantomCameraDriver`（含 `PhantomCameraHost` 控制权交接与信号所有权精准边界）与 `DialogueManagerDriver` 轻量可选适配驱动，通过仓内契约单测、仓外 Godot 4.8 真插件双轨矩阵复验与独立复审，并落盘 `docs/guide/` 首批用户指南 Markdown。
+- **Step 4（待讨论）**：按「先图后码」确认 L3 探索与战斗公开契约（地图返回信息、遭遇请求、统一结算结果、逐图/逐遭遇 `ImplementationSet` 选择与挂起/恢复协调），随后分段实现默认 2D 探索、UT 风格实时弹幕回合战斗、第二套不同移动方式 2D 验证地图、最小替代战斗实现与可运行玩法指南。
 
 ### Step 2 修订复验基线（已验收）
 
@@ -33,7 +34,7 @@ Step 3A 与 Step 3B 均已验收提交。当前准备推进 Step 3C，先按「�
 | Step 2 · 修订 | 已验收 | 常驻入口、启动时登记、按需选择和配套测试已完成并通过验收 |
 | Step 3A · L1 领域与内容 | 已验收 | `SaveStorageContract`、内容索引与目录/ZIP 玩家包合并、世界状态与跨周目模型、条件与任务状态机、JSON 存档迁移与原档保护 |
 | Step 3B · L2 原生服务 | 已验收 | 完成仓外 Godot 4.8 插件实测（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)）与最终收口（[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）：L1 声明式对话与原生只读快照、装配截止与一次性候选清单、统一领域提交分界线、7 项 L2 原生服务与自适应虚拟触控及最小场景无头测试已通过验收 |
-| Step 3C · 适配与用户文档 | 待讨论 | 按 4.8 实测结果与统一暂存/驱动契约落地不内嵌第三方源码的可选适配器；随已验收公开能力起稿第一批用户指南 Markdown |
+| Step 3C · 适配与用户文档 | 已验收 | 按 4.8 实测结果落地零内嵌第三方源码的可选适配器（含 `PhantomCameraHost` 控制权交接、信号所有权精准边界与双轨真插件矩阵复验）及 `docs/guide/` 首批用户指南 Markdown，已通过验收 |
 | Step 4 · L3 玩法 | 待讨论 | 完整 2D 探索与弹幕回合战斗。另做一张不同移动方式的 2D 地图和一种最小战斗实现。实测切图往返、逐场选玩法、结算与中断。同步写玩法示例 |
 | Step 5 · L4 集成与创作 | 待讨论 | 提供官方默认装配入口场景/节点（一挂即用组合 L0/L1/L2，无需下游手写重复接线），在中性沙盒串起对话、任务、地图、战斗和存读档。用 Godot 制作玩家房间，导出、重启加载、调整覆盖顺序并验证缺包时原档受保护。上线 VitePress 文档站 |
 | 首版发布前 · 混编与交付 | 待讨论 | 用 Rust / GDExtension 实现一个真实公开策略，与 GDScript 跑相同契约测试。移除扩展复验默认路径。用发布包、默认入口与文档从空 Godot 工程复现一挂即用与沙盒，完成下方跨平台实测 |
