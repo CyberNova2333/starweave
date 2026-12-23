@@ -15,7 +15,7 @@
 
 Starweave · 星织是面向 **Godot 4.8 Standard** 的模块化 RPG 引擎底座，以标准 Godot 插件包 `addons/starweave/` 交付。第一种目标玩法是 Undertale / UTY 风格的 2D 像素探索与弹幕回合战斗。角色、物品、剧情与存档独立于地图的表现方式，为以后接入其他 2D 或 3D 玩法留出空间。
 
-**开发状态**　Step 0 至 [Step 3B（L1 领域与声明式对话、7 项 L2 Godot 原生服务及自适应默认虚拟触控）](docs/architecture/ROADMAP.md)已验收，当前推进 Step 3C（零内嵌第三方源码的轻量可选适配器与首批用户指南 Markdown）。可以运行[装配示例测试](tests/unit/kernel/test_native_wiring.gd)、`tests/unit/core/` 与 `tests/unit/services/` 单测查看当前已交付能力；完整玩法、默认一挂即用入口与创作工具按路线图逐步推进。
+**开发状态**　Step 0 至 [Step 3（L1 领域与存档、7 项 L2 原生服务与自适应默认虚拟触控、L3 零内嵌可选适配器及首批用户指南）](docs/architecture/ROADMAP.md)已全部验收，当前进入 Step 4（L3 2D 探索与实时弹幕回合战斗玩法）架构设计讨论阶段。可以运行[装配示例测试](tests/unit/kernel/test_native_wiring.gd)、`tests/unit/core/`、`tests/unit/services/` 与 `tests/unit/adapters/` 单测查看当前已交付能力；完整玩法、默认一挂即用入口与创作工具按路线图逐步推进。
 
 ## 游戏团队怎样使用它
 
@@ -48,6 +48,7 @@ Godot 不在搜索路径中时，用 `GODOT_BIN` 指定可执行文件。设置 
 
 | 你想了解什么 | 入口 |
 | --- | --- |
+| 使用者指南（快速接入、领域与存档、服务与可选适配器） | [使用者指南总览](docs/guide/index.md) · [快速开始](docs/guide/getting-started.md) |
 | 项目目标和长期约束 | [北极星蓝图](docs/blueprint/NORTH_STAR.md) · [协作约定](AGENTS.md) |
 | 五层职责、场景切换、战斗结算和玩家包 | [架构](docs/architecture/ARCHITECTURE.md) · [设计调整的原因](docs/adr/ADR-0004-native-modules-and-extension-boundaries.md) |
 | 当前小步与验收顺序 | [路线图](docs/architecture/ROADMAP.md) · [工程门禁决策](docs/adr/ADR-0002-day0-guardrails-and-tier2-headless-verification.md) |
