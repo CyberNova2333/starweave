@@ -75,6 +75,13 @@ func get_stage(quest_id: String) -> String:
 	return String(_stages.get(quest_id, ""))
 
 
+## 返回当前各任务阶段的原生只读快照（is_read_only() == true），供对话条件求值等领域调用方轻量读取，无需导出完整存档字典。
+func get_stages_snapshot() -> Dictionary:
+	var snap: Dictionary = _stages.duplicate(false)
+	snap.make_read_only()
+	return snap
+
+
 func has_quest(quest_id: String) -> bool:
 	return _definitions.has(quest_id)
 
