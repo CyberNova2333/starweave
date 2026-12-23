@@ -56,9 +56,9 @@ func assert_eq(actual: Variant, expected: Variant, message: String = "") -> void
 	if not _strict_variant_eq(actual, expected):
 		var detail: String = "预期严格相等：期望 (%s)%s，实际 (%s)%s。" % [
 			type_string(typeof(expected)),
-			var_to_str(expected),
+			_format_variant_bounded(expected),
 			type_string(typeof(actual)),
-			var_to_str(actual),
+			_format_variant_bounded(actual),
 		]
 		_failures.append("%s（%s）" % [message, detail] if not message.is_empty() else detail)
 
@@ -68,7 +68,7 @@ func assert_ne(actual: Variant, unexpected: Variant, message: String = "") -> vo
 	if _strict_variant_eq(actual, unexpected):
 		var detail: String = "预期不相等：实际值与禁止值均为 (%s)%s。" % [
 			type_string(typeof(actual)),
-			var_to_str(actual),
+			_format_variant_bounded(actual),
 		]
 		_failures.append("%s（%s）" % [message, detail] if not message.is_empty() else detail)
 
@@ -91,7 +91,7 @@ func assert_has(container: Variant, key: Variant, message: String = "") -> void:
 	if not found:
 		var detail: String = "容器不包含严格匹配的预期元素或键：(%s)%s。" % [
 			type_string(typeof(key)),
-			var_to_str(key),
+			_format_variant_bounded(key),
 		]
 		_failures.append("%s（%s）" % [message, detail] if not message.is_empty() else detail)
 
@@ -109,6 +109,24 @@ func assert_error_code(actual: Error, expected: Error, message: String = "") -> 
 
 
 const _MAX_EQ_DEPTH: int = 64
+const _MAX_FORMAT_DEPTH: int = 8
+
+
+static func _format_variant_bounded(value: Variant, depth: int = 0) -> String:
+	if depth >= _MAX_FORMAT_DEPTH:
+		return "<max-depth>"
+	var t := typeof(value)
+	if t == TYPE_ARRAY:
+		var parts: Array[String] = []
+		for item in (value as Array):
+			parts.append(_format_variant_bounded(item, depth + 1))
+		return "[%s]" % ", ".join(parts)
+	if t == TYPE_DICTIONARY:
+		var parts: Array[String] = []
+		for k in (value as Dictionary):
+			parts.append("%s: %s" % [_format_variant_bounded(k, depth + 1), _format_variant_bounded((value as Dictionary)[k], depth + 1)])
+		return "{%s}" % ", ".join(parts)
+	return var_to_str(value)
 
 
 func _strict_variant_eq(a: Variant, b: Variant, depth: int = 0) -> bool:
