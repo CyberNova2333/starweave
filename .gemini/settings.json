@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "python3 -B \"$GEMINI_PROJECT_DIR/tools/rework_guard.py\" hook gemini", "timeout": 3000 }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "^(write_file|replace|run_shell_command)$",
+        "hooks": [
+          { "type": "command", "command": "python3 -B \"$GEMINI_PROJECT_DIR/tools/rework_guard.py\" hook gemini", "timeout": 3000 }
+        ]
+      }
+    ]
+  }
+}

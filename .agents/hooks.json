@@ -1,0 +1,15 @@
+{
+  "rework-guard": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|run_command|invoke_subagent",
+        "hooks": [
+          { "type": "command", "command": "python3 -B ../tools/rework_guard.py hook antigravity", "timeout": 3 }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "python3 -B ../tools/rework_guard.py hook antigravity", "timeout": 3 }
+    ]
+  }
+}
