@@ -24,6 +24,7 @@ var _player_baseline_pos: float = 0.0
 var _has_player_baseline: bool = false
 var _bgm_playing: bool = false
 var _bgm_stack: Array[Dictionary] = []
+var _next_bgm_token: int = 0
 
 
 func _init(sfx_pool_size: int = DEFAULT_SFX_POOL_SIZE) -> void:
@@ -136,16 +137,25 @@ func stop_bgm() -> void:
 
 ## 进战斗或临时切段前压栈保存当前探索 BGM 与播放位置，返回是否成功压栈。
 func push_bgm_snapshot() -> Error:
+	return OK if push_bgm_snapshot_token() > 0 else ERR_OUT_OF_MEMORY
+
+
+## 进战斗或临时切段前压栈保存当前 BGM 快照，返回正整数令牌（满栈返回 0）。
+## 配合 release_bgm_snapshot(token, restore_playback) 可按令牌精准恢复或静默释放，避免外部接管或乱序清理时泄漏/误删其他系统快照。
+func push_bgm_snapshot_token() -> int:
 	if _bgm_stack.size() >= MAX_BGM_STACK_DEPTH:
-		return ERR_OUT_OF_MEMORY
+		return 0
+	_next_bgm_token += 1
+	var token := _next_bgm_token
 	_bgm_stack.append({
+		"token": token,
 		"was_playing": _bgm_playing,
 		"track_id": _current_track_id,
 		"stream": _current_stream,
 		"position_sec": get_bgm_position_sec(),
 		"volume_db": _current_volume_db,
 	})
-	return OK
+	return token
 
 
 ## 战后恢复压栈保存的探索 BGM 与播放秒数。
@@ -153,6 +163,30 @@ func pop_and_restore_bgm() -> Error:
 	if _bgm_stack.is_empty():
 		return ERR_DOES_NOT_EXIST
 	var snap: Dictionary = _bgm_stack.pop_back()
+	return _restore_bgm_snapshot(snap)
+
+
+## 按令牌精准释放压入的 BGM 快照（支持非栈顶安全移除）。
+## 仅当 restore_playback 为 true 且该条目仍位于栈顶时恢复曲目；否则仅移除该快照，不改动当前播放也不发射音频信号。
+func release_bgm_snapshot(token: int, restore_playback: bool = true) -> Error:
+	if token <= 0:
+		return ERR_INVALID_PARAMETER
+	var idx := -1
+	for i in range(_bgm_stack.size() - 1, -1, -1):
+		if int(_bgm_stack[i].get("token", 0)) == token:
+			idx = i
+			break
+	if idx == -1:
+		return ERR_DOES_NOT_EXIST
+	var is_top := (idx == _bgm_stack.size() - 1)
+	var snap: Dictionary = _bgm_stack[idx]
+	_bgm_stack.remove_at(idx)
+	if restore_playback and is_top:
+		return _restore_bgm_snapshot(snap)
+	return OK
+
+
+func _restore_bgm_snapshot(snap: Dictionary) -> Error:
 	if not bool(snap["was_playing"]):
 		stop_bgm()
 		return OK
