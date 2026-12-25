@@ -52,15 +52,15 @@
     ]
   },
   "roadmap": {
-    "stage": "Step 3 已验收 · Step 4 待讨论",
-    "stageEn": "Step 3 accepted · Step 4 in design discussion",
+    "stage": "Step 4 已全部验收 · Step 5 L4 集成与创作设计讨论中",
+    "stageEn": "Step 4 accepted · Step 5 L4 integration and authoring in design discussion",
     "milestone": {
-      "zh": "Step 0 至 Step 3（L1 领域与内容模型、7 项 L2 原生服务与自适应虚拟触控、零内嵌 L3 可选适配器及 docs/guide/ 首批用户指南）已全部验收，当前进入 Step 4 探索与战斗玩法架构讨论阶段。",
-      "en": "Steps 0 through 3 (L1 domain & content models, 7 L2 native services with adaptive touch controls, zero-bundled L3 optional adapters, and initial user guides under docs/guide/) are accepted; Step 4 exploration and combat gameplay design discussion is underway."
+      "zh": "Step 0 至 Step 4（4A 探索、4B 战斗结算、4C 玩法联调与指南）已全部验收。当前进入 Step 5 设计讨论，规划官方默认装配入口、中性可玩沙盒、内容创作与玩家包导出流程及 VitePress 文档站。",
+      "en": "Steps 0 through 4 (4A exploration, 4B combat settlement, and 4C gameplay flow integration and guide) have all been accepted. Currently in design discussion for Step 5: default drop-in entry, neutral playable sandbox, authoring and player-pack export workflow, and VitePress docs site."
     }
   },
   "additionalTermsConsent": {
     "CyberNova": true
   },
-  "updatedAt": "2026-12-24"
+  "updatedAt": "2026-12-25"
 }

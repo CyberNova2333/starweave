@@ -10,10 +10,16 @@ L2 服务（`addons/starweave/engine/services/`）直接使用 Godot 原生 `Nod
 | `AppLifecycleService` | 失焦、切后台与恢复转发 | 去重重复 OS 通知，切后台/失焦时先发出 `input_reset_requested` 清空按键，恢复前台后由游戏决定何时继续 |
 | `InputActionService` | 统一逻辑动作与方向输入 | 键盘、手柄与虚拟触控共用 `move_*`、`confirm`、`cancel`、`menu` 动作；菜单得焦时不会穿透到 `&"gameplay"`，失焦或改绑键位自动释放残留按下态 |
 | `VirtualControlsOverlay` | 可替换默认多点虚拟触控层 | 独立追踪多指索引支持左手移动 + 右手动作并发；自动通过 `map_display_safe_area_to_viewport()` 将物理安全区映射至逻辑视口（兼容 `canvas_items` 与 `viewport` Stretch 黑边）并监听 `Viewport.size_changed` 自适应窄屏布局 |
-| `AudioService` | BGM 与 SFX 通道池 | 切房同曲续播不重头打断；战斗前 `push_bgm_snapshot()` 压栈，战后 `pop_and_restore_bgm()` 按秒数恢复探索曲目 |
+| `AudioService` | BGM 与 SFX 通道池 | 切房时同曲续播。按先后顺序嵌套的片段可用 `push_bgm_snapshot()` 保存曲目和播放位置，再用 `pop_and_restore_bgm()` 恢复栈顶快照 |
 | `SceneTransitionService` | 防重入切场与遮罩过渡 | 单次切场防并发锁；目标房间加载或挂载失败时保留当前活动房间不黑屏卡死 |
 | `CameraService` + `DefaultCameraDriver` | 原生 `Camera2D` 协调与默认驱动 | 跟随目标、平滑插值、`int32` 边界校验、缩放、瞬移与峰值保留抖动；内置 `DefaultCameraDriver` 零第三方依赖可用 |
 | `DialogueService` | 对话会话、焦点与暂存提交协调 | 内置 L1 `DeclarativeDialogueDriver`；统一采用「克隆 `staging` → 驱动执行 → 成功后一次性提交权威 `WorldState`」流程 |
+
+### 战斗和剧情共用音乐服务
+
+如果已为 `BattleRunner` 配置音频服务，并在请求中提供 `bgm_id` 和 `bgm_stream`，战斗会自行保存和释放快照。游戏无需再为同一场战斗压栈。剧情在战斗结束前切换到其他曲目时，战斗会保留正在播放的新曲。
+
+需要自行管理可交错结束的片段时，用 `push_bgm_snapshot_token()` 保存快照并保留返回的正整数令牌。返回 `0` 表示栈已满，未保存快照。结束时在同一个服务上调用 `release_bgm_snapshot(token)`，只有该快照仍在栈顶才会恢复播放。其他系统已接管音乐时，传入 `release_bgm_snapshot(token, false)` 即可静默移除自己的快照。
 
 ### 对话服务的领域提交分界线
 
