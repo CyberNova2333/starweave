@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "hooks": {
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "python3 -B tools/rework_guard.py hook copilot",
+        "powershell": "python -B tools/rework_guard.py hook copilot",
+        "timeoutSec": 3
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "edit|create|apply_patch|bash|powershell|task",
+        "bash": "python3 -B tools/rework_guard.py hook copilot",
+        "powershell": "python -B tools/rework_guard.py hook copilot",
+        "timeoutSec": 3
+      }
+    ]
+  }
+}
