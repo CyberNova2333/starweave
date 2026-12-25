@@ -1,15 +1,39 @@
 # Starweave · 星织开发路线
 
-2026-12-24 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
+2026-12-25 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
 
-## 当前唯一小步 · Step 4 L3 探索与战斗玩法（待讨论）
+## 当前唯一小步 · Step 5 L4 游戏集成、内容创作与文档站（待讨论）
 
-Step 0 至 Step 3（Step 3A、Step 3B、Step 3C）均已正式验收提交。当前进入 Step 4「先图后码」架构讨论阶段，待维护者确认探索与战斗接口细节及分步拆分方案后再动代码：
+Step 0 至 Step 4（含 4A 探索玩法、4B 战斗结算与 4C 玩法联调及指南）已全部由维护者正式验收，Step 4 整体收口。当前进入 **Step 5** 架构梳理与设计讨论阶段，待维护者逐项拍板并确认具体小步设计方案后再进入先图后码施工：
 
-- **Step 3A（已验收）**：L0 `SaveStorageContract` 跨语言存储契约 + L1 领域与内容模型（`core/content`、`core/world_state`、`core/narrative`、`core/save`）及无头契约单测套件。
-- **Step 3B（已验收）**：L1 叙事对话领域归位（`DialogueLineView`、`DeclarativeDialogueDriver`、`QuestRunner.get_stages_snapshot()` 原生只读快照）与 7 项 L2 原生服务（`focus`、`lifecycle`、`input` 含自适应默认虚拟触控、`audio`、`transition`、`camera`、`dialogue`）及最小场景无头测试（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)、[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）。
-- **Step 3C（已验收）**：按 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 与 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md) 在 `adapters/` 落地零内嵌第三方源码的 `PhantomCameraDriver`（含 `PhantomCameraHost` 控制权交接与信号所有权精准边界）与 `DialogueManagerDriver` 轻量可选适配驱动，通过仓内契约单测、仓外 Godot 4.8 真插件双轨矩阵复验与独立复审，并落盘 `docs/guide/` 首批用户指南 Markdown。
-- **Step 4（待讨论）**：按「先图后码」确认 L3 探索与战斗公开契约（地图返回信息、遭遇请求、统一结算结果、逐图/逐遭遇 `ImplementationSet` 选择与挂起/恢复协调），随后分段实现默认 2D 探索、UT 风格实时弹幕回合战斗、第二套不同移动方式 2D 验证地图、最小替代战斗实现与可运行玩法指南。
+- **Step 4A（已验收）**：落地 `addons/starweave/engine/modules/exploration/`（`MapExitRequest`、`EncounterTrigger`、`ExplorationMode`、`TopDownExplorationMode`、`SideScrollExplorationMode`、`ExplorationRunner`），验证默认俯视 2D 探索、最小横版 2D 探索、单操作所有权与五阶段失败/提交边界、永久销毁与共享相机归属、切房往返与 `LocationRecord` 恢复、房间挂起/恢复、焦点与后台停移。
+- **Step 4B（已验收）**：在 [L3 战斗模块](../../addons/starweave/engine/modules/combat/public/) 按遭遇选择默认多敌人弹幕战斗或最小对决、伤害公式与结算策略。开战时可从 `WorldState` 取得队伍与背包快照。默认金币记入可配置的背包物品，经验累加到队伍成员。战斗音乐由 `BattleRunner` 按令牌托管（[ADR-0010](../adr/ADR-0010-step4b-bgm-snapshot-ownership.md)）。
+- **Step 4C（已验收）**：按 [ADR-0008](../adr/ADR-0008-step4-exploration-and-combat-boundaries.md) 实现轻量可选的 `GameplayFlowCoordinator`，串起房间挂起、逐遭遇开战、统一结算与返回，并交付可运行的[玩法指南](../guide/gameplay-flow.md)。游戏保留暂停和战败转场决定权。
+- **Step 5（待讨论）**：官方默认装配入口（一挂即用）、中性可玩沙盒、第一方原生创作体验与轻量编辑器辅助、玩家数据包/资源包创作导出与缺包保护闭环，以及独立构建的 VitePress 文档站。
+
+### Step 4C 交付与复验（已验收）
+
+| 范围 | 实际验证 |
+| --- | --- |
+| L3 [可选流程协调器](../../addons/starweave/engine/modules/gameplay_flow/public/gameplay_flow_coordinator.gd) | 在同一主场景中交叉运行俯视、横版与默认弹幕、最小对决。四次均返回原房间实例及坐标，恢复相机、焦点与音乐，保留剧情已切换的曲目 |
+| L3 [遭遇联调测试](../../tests/unit/modules/test_gameplay_flow.gd) | 胜利、饶恕、逃跑自动返回，战败由游戏接管。取消、开战失败和结算失败尝试恢复。换房、同一房间再次挂起、复活后立即接战时，旧场次不会接管新场次。恢复失败单独报告，已提交的战果不重复发放 |
+| L3 复用 L2 生命周期与输入 | 无头模拟探索和战斗切后台再恢复，检验移动输入清零、挂起房间停移、弹幕冻结和恢复后单次结算。移动端实机验收仍按首版计划执行 |
+| [玩法指南](../guide/gameplay-flow.md) | 在空白 Godot 4.8 Standard 工程中直接运行指南脚本，四次返回坐标均为 `(96, 48)`，金币依次为 3、6、9、12。另用带碰撞形状的 `Area2D` 验证延迟开战，原地返回只触发一次 |
+
+2026-12-25 全量三层门禁通过。静态检查零问题，Godot 4.8 无头导入并编译 70 份脚本，16 个套件、86 个用例、3674 项断言全部通过，其中本步新增 11 个用例、466 项断言。另通过 38 项 Python 测试，详细日志无错误、警告或泄漏报告。仓外连续运行 100 场胜利与取消，每次收尾后监听数量均恢复到初始值。独立只读复审确认本轮无遗留阻塞项。
+
+本步沿用 L0–L2 和两个既有玩法模块的公开接口。游戏在物理碰撞回调中触发遭遇时，用 Godot 原生延迟信号即可安全挂起房间。无需新增调度器或调整蓝图。
+
+### Step 4B 定向纠偏复验（已验收）
+
+| 范围 | 通过的场景 |
+| --- | --- |
+| L3 提交前中断 | 轮询、物理步进和输入信号共用结算入口。场地或容器在结果产生后、剧情动作执行期间失效，均取消结算并清理焦点和音乐。仅协调器临时离树可恢复，提交后不重复发奖 |
+| L3 菜单输入 | 默认触控层经统一输入服务操作主菜单、目标与物品，验证长按、斜向抖动、跨回合回中、键盘与手柄去重、失焦、后台及原生暂停 |
+| L2 音频与 L3 战斗 | 经维护者批准新增[两个音乐快照接口](../adr/ADR-0010-step4b-bgm-snapshot-ownership.md)。连续 20 场外部切歌后快照栈均归零，保留外层剧情和后压入的快照 |
+| L3 战败策略 | 默认战败和取消均为零次永久提交。自定义处罚可逐项修改或批量导入暂存状态，有变化时只提交一次 |
+
+2026-12-24 复验通过。静态检查零问题，Godot 4.8 无头导入并编译 68 份脚本，15 个套件、75 个用例、3208 项断言全部通过。另通过 38 项 Python 测试，`--verbose` 无错误、警告或泄漏报告。独立只读复审在本轮范围内未发现遗留阻塞项。触控验证使用模拟屏幕事件，移动端实机验收仍按首版计划执行。
 
 ### Step 2 修订复验基线（已验收）
 
@@ -35,10 +59,14 @@ Step 0 至 Step 3（Step 3A、Step 3B、Step 3C）均已正式验收提交。当
 | Step 3A · L1 领域与内容 | 已验收 | `SaveStorageContract`、内容索引与目录/ZIP 玩家包合并、世界状态与跨周目模型、条件与任务状态机、JSON 存档迁移与原档保护 |
 | Step 3B · L2 原生服务 | 已验收 | 完成仓外 Godot 4.8 插件实测（[ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md)）与最终收口（[ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）：L1 声明式对话与原生只读快照、装配截止与一次性候选清单、统一领域提交分界线、7 项 L2 原生服务与自适应虚拟触控及最小场景无头测试已通过验收 |
 | Step 3C · 适配与用户文档 | 已验收 | 按 4.8 实测结果落地零内嵌第三方源码的可选适配器（含 `PhantomCameraHost` 控制权交接、信号所有权精准边界与双轨真插件矩阵复验）及 `docs/guide/` 首批用户指南 Markdown，已通过验收 |
-| Step 4 · L3 玩法 | 待讨论 | 完整 2D 探索与弹幕回合战斗。另做一张不同移动方式的 2D 地图和一种最小战斗实现。实测切图往返、逐场选玩法、结算与中断。同步写玩法示例 |
+| Step 4A · L3 探索玩法 | 已验收 | 按 [ADR-0008](../adr/ADR-0008-step4-exploration-and-combat-boundaries.md) 与 [ADR-0009](../adr/ADR-0009-step4a-exploration-runner-convergence.md) 落地 `ExplorationRunner`（单操作所有权、五阶段失败语义与共享相机归属清理）、默认 2D 俯视探索与最小 2D 横版探索，已通过验收 |
+| Step 4B · L3 战斗与结算 | 已验收 | 验证逐遭遇选择、单次结算、触控菜单与战斗音乐交接，见[战斗测试](../../tests/unit/modules/test_combat_module.gd)和[音频测试](../../tests/unit/services/test_audio_and_transition_services.gd) |
+| Step 4C · 玩法联调与指南 | 已验收 | 探索与战斗联调、[可运行的玩法指南](../guide/gameplay-flow.md)与独立复审已全部通过维护者验收，Step 4 整体收口 |
 | Step 5 · L4 集成与创作 | 待讨论 | 提供官方默认装配入口场景/节点（一挂即用组合 L0/L1/L2，无需下游手写重复接线），在中性沙盒串起对话、任务、地图、战斗和存读档。用 Godot 制作玩家房间，导出、重启加载、调整覆盖顺序并验证缺包时原档受保护。上线 VitePress 文档站 |
 | 首版发布前 · 混编与交付 | 待讨论 | 用 Rust / GDExtension 实现一个真实公开策略，与 GDScript 跑相同契约测试。移除扩展复验默认路径。用发布包、默认入口与文档从空 Godot 工程复现一挂即用与沙盒，完成下方跨平台实测 |
 | 远期 | 待讨论 | 代码插件与 Mod、复杂任务编排、3D 世界。首版只记接入位置，不创建实现或空壳 |
+
+仓库治理沿用 Step 1 的三层门禁。[返工提醒](../../tools/REWORK_GUARD.md)供各阶段的开发 Agent 使用，已用同一组计数规则验证六种客户端的事件样例和通用命令行。它不改变玩法验收条件。
 
 ## 首版跨平台验收
 
@@ -51,7 +79,7 @@ Step 0 至 Step 3（Step 3A、Step 3B、Step 3C）均已正式验收提交。当
 ## 等到对应阶段再决定
 
 - **Step 3（已由 [ADR-0005](../adr/ADR-0005-step3-domain-save-and-pack-decisions.md) 与 [ADR-0006](../adr/ADR-0006-plugin-compat-and-step3b-services.md) 拍板）** 已完成 Godot 4.8 候选插件兼容性实测（`godot-dialogue-manager`、`phantom-camera`），确立 JSON 存档信封/迁移/防损与目录+ZIP 玩家包判据，以及零内嵌第三方源码的 Step 3C 轻量可选适配方向。
-- **Step 4** 确认探索和战斗接口细节。保留地图返回信息、战斗请求与结果的分工，具体字段随用例确定。
+- **Step 4** 依照 [ADR-0008](../adr/ADR-0008-step4-exploration-and-combat-boundaries.md) 分为 4A、4B、4C。探索与战斗独立，伤害公式和结算策略在 L3 选择。4B 音乐快照归属见 [ADR-0010](../adr/ADR-0010-step4b-bgm-snapshot-ownership.md)。
 - **Step 5 前** 确认默认图标、字体等资产的来源和许可，先登记再引入。
 
 ## 使用者文档
