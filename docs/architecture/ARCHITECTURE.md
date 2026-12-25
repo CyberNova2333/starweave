@@ -1,6 +1,6 @@
 # Starweave · 星织架构
 
-2026-12-23 · [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) 确认的目标设计，Step 3B 边界收敛见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)。各层实现和验收状态见[路线图](ROADMAP.md)。
+2026-12-25 · [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) 确认的目标设计，Step 3B 边界收敛见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)。各层实现和验收状态见[路线图](ROADMAP.md)。
 
 ## 一、从一张地图走到下一张
 
@@ -21,27 +21,45 @@ flowchart TD
 
 例如，玩家从俯视村庄进入横版洞穴，再进入一场战斗。游戏启动时已经登记了两种探索方式和可用的战斗玩法。进洞时按地图选探索方式，遇敌时按遭遇选战斗玩法。切换的是当前场景和使用的实现，已登记的代码随游戏保留。
 
-- **换地图**时记录离开房间后仍需保留的变化。任一时刻最多一张活动地图。返回时按地图 ID 和入口或位置恢复，坐标的含义由对应探索实现解释。
-- **进战斗**时挂起当前房间，保存返回位置和音乐状态。战斗接收本场需要的数据，只改本场状态。
-- **离开战斗**时提交一次结果。胜利、饶恕、逃跑和战败各自保留哪些变化，由游戏的结算规则决定。中断且尚未提交时丢弃本场变化。比如逃跑是否扣除药水由结算规则决定，中断不会提前扣除药水。
-- **领域提交分界线**（适用于对话动作提交与后续 Step 4 战斗统一结算）：提交至权威 `WorldState` 前失败或中断，丢弃暂存变化并返回失败；提交成功之后，领域变化已不可撤销且只生效一次，后续场景切换、节点离树或观察者回调不能改变已提交事实，接口须准确反映领域已提交，表现层仅负责收尾清理（见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)）。
+- **换地图**时记录离开房间后仍需保留的变化。任一时刻最多一张活动地图，同一协调器任意时刻只允许一项未完成的房间变更操作（并发或运行中重入统一返回忙错误，不自动抢占）；返回时按地图 ID 和入口或位置恢复，坐标的含义由对应探索实现解释。具体五阶段失败与提交分界见 [ADR-0009](../adr/ADR-0009-step4a-exploration-runner-convergence.md)。
+- **进战斗**时挂起当前房间，保存返回位置。战斗接收本场需要的数据，只改本场状态。启用战斗音乐托管时，由 L3 `BattleRunner` 向 L2 `AudioService` 申请快照，结束时按令牌释放。剧情已经切歌时保留当前曲目，详见 [ADR-0010](../adr/ADR-0010-step4b-bgm-snapshot-ownership.md)。
+- **离开战斗**时每场最多结算一次。战斗产生结果后、提交前，受管场地或容器失效会取消本场变化。只将 `BattleRunner` 临时移出场景树会冻结战斗，重新挂载后可继续。默认战败由游戏决定后续处理，永久状态的提交次数为零。游戏通过覆写 [`BattleSettlementPolicy._apply_to_staging()`](../../addons/starweave/engine/modules/combat/public/battle_settlement_policy.gd) 在暂存副本上执行自定义处罚。`BattleRunner` 在写回前复检场地，直接调用 `settle()` 则不涉及场景检查。
+- **领域提交分界线**适用于对话动作与战斗结算。提交至权威 `WorldState` 前失败或中断，丢弃暂存变化。提交成功后，领域变化只生效一次，后续场景切换、节点离树或观察者回调不能改变已提交事实。此时表现层只负责清理，详见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)。
+
+游戏在常驻主场景中为[可选的流程协调器](../../addons/starweave/engine/modules/gameplay_flow/public/gameplay_flow_coordinator.gd)调用一次 `configure(exploration, battle)` 连接两个节点。游戏知道每场遭遇的敌人、奖励与曲目，负责把 `EncounterTrigger` 组装成 `BattleRequest`。可选的协调器只记录本次战斗与挂起的房间，探索和战斗仍可单独使用。
 
 ```mermaid
 sequenceDiagram
-    participant G as 游戏流程
-    participant W as 当前房间
-    participant B as 本场战斗
-    participant D as 领域状态
-    G->>W: 挂起并记录返回信息
-    G->>B: 传入遭遇请求与本场数据
-    alt 正常结束（含逃跑或战败）
-        B-->>G: 交回战斗结果
-        G->>D: 按游戏规则统一结算一次
-        G->>G: 按结果决定返回或转场
-    else 提交前中断
-        G->>G: 丢弃本场变化
+    participant G as 游戏主场景
+    participant E as ExplorationRunner
+    participant F as GameplayFlowCoordinator
+    participant B as BattleRunner
+    participant D as WorldState
+    E-->>G: encounter_requested(trigger)
+    G->>F: start_encounter(request)
+    F->>E: suspend_active_map()
+    alt 挂起失败
+        F-->>G: 返回错误，不开战
+    else 挂起成功
+        F->>B: start_battle(request)
+        opt 战斗产生结果并且策略要求写回
+            B->>D: 提交暂存变化，至多一次
+        end
+        alt 胜利、饶恕或逃跑
+            B-->>F: battle_finished(result)
+            F->>E: resume_suspended_map()
+        else 战败
+            B-->>F: battle_finished(result)
+            B-->>G: 同一信号通知游戏
+            Note over G,E: 房间保持挂起，游戏决定复活、读档或转场
+        else 启动失败、取消或结算失败
+            B-->>F: 启动错误或终止信号
+            F->>E: 尝试恢复原房间
+        end
     end
 ```
+
+`configure`、`start_encounter` 和 `cancel_encounter` 均返回 `Error`。重复启动返回 `ERR_BUSY`，取消只作用于本次战斗。`ExplorationRunner` 负责位置与相机，`BattleRunner` 负责战斗选择、焦点、音乐与单次结算。若原房间失效或恢复失败，协调器通过 `map_resume_failed(error)` 单独通知游戏，保留原始错误和已提交的战果，不触碰替换后的房间。
 
 ## 二、五层各自负责什么
 
@@ -63,14 +81,14 @@ flowchart TD
 | 层次 | 职责 | 边界 |
 | --- | --- | --- |
 | L4 游戏与创作 | 游戏主场景、官方默认装配入口（一挂即用）、第一方内容、编辑器辅助、玩家包导出和中性样例 | 游戏决定启用哪些玩法、允许玩家改什么以及如何结算。默认入口在 L4 组合 L0/L1/L2，不让 L0 反向依赖上层，不建全局服务表或强制 Autoload |
-| L3 玩法与适配 | 地图探索、战斗实现及第三方适配器 | 2D/3D 特有的移动、碰撞、镜头和表现留在对应实现。引擎内只有适配器直接引用第三方插件 |
+| L3 玩法与适配 | 地图探索、战斗实现、可选的遭遇协调器及第三方适配器 | 2D/3D 特有的移动、碰撞、镜头和表现留在对应实现。引擎内只有适配器直接引用第三方插件 |
 | L2 Godot 原生服务 | 音频、切场、相机、输入、焦点、生命周期与对话会话协调 | 按需使用 `Node`、`Control` 等原生类型。用最小场景验证焦点、切场、音频与虚拟触控 |
 | L1 RPG 领域 | 剧情和任务状态、声明式对话解释与行视图、角色与物品、内容索引、存档迁移 | 不依赖场景树、空间维度或具体控件。只凭数据就能独立测试任务推进、对话分支与状态提交 |
 | L0 基础与扩展契约 | 引擎入口的装配锁定能力、公开契约、可用策略和玩法的登记与选择 | 不依赖特定地图、战斗或具体上层服务，不替每个内置模块管理装卸 |
 
 **调用与通知分开。** 需要一个结果，就调用启动时拿到的接口。只想知道事情已经发生，就连接 Godot 的 `Signal`。例如结算流程调用背包接口扣除道具，界面监听数量变化刷新显示。模块内可用自然的 GDScript 类型，跨模块不直接导入对方内部实现，不靠全局单例相互查找。
 
-**哪些文件可以引用。** 在插件的 `engine/` 下，`kernel/engine_host.gd` 是游戏挂载的入口，`contracts/` 放正式跨语言契约。L1 到 L3 的领域、服务、玩法和适配器分别放在 `core/`、`services/`、`modules/` 和 `adapters/`。每个分区的第一级子目录代表一个模块。模块内部可以直接协作，引用同层或下层的其他模块只走对方的 `<模块>/public/`。领域层不能引用场景入口。
+**哪些文件可以引用。** 在插件的 `engine/` 下，[EngineHost](../../addons/starweave/engine/kernel/engine_host.gd) 是游戏挂载的入口，`contracts/` 放正式跨语言契约。L1 到 L3 的领域、服务、玩法和适配器分别放在 `core/`、`services/`、`modules/` 和 `adapters/`。每个分区的第一级子目录代表一个模块。模块内部可以直接协作，引用同层或下层的其他模块只走对方的 `<模块>/public/`。领域层不能引用场景入口。
 
 **数据和表现分开。** 角色、物品、任务和地图使用稳定 ID。队伍按成员列表建模，单人游戏也沿用同一模型。槽位进度与跨周目记录分开保存。写入采用原子替换和备份，读档遇到旧格式先迁移，遇到损坏保留原件。剧情条件和任务进度由 L1 解释，画面、输入和声音交给场景与服务处理。
 

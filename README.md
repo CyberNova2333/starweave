@@ -15,7 +15,7 @@
 
 Starweave · 星织是面向 **Godot 4.8 Standard** 的模块化 RPG 引擎底座，以标准 Godot 插件包 `addons/starweave/` 交付。第一种目标玩法是 Undertale / UTY 风格的 2D 像素探索与弹幕回合战斗。角色、物品、剧情与存档独立于地图的表现方式，为以后接入其他 2D 或 3D 玩法留出空间。
 
-**开发状态**　Step 0 至 [Step 3（L1 领域与存档、7 项 L2 原生服务与自适应默认虚拟触控、L3 零内嵌可选适配器及首批用户指南）](docs/architecture/ROADMAP.md)已全部验收，当前进入 Step 4（L3 2D 探索与实时弹幕回合战斗玩法）架构设计讨论阶段。可以运行[装配示例测试](tests/unit/kernel/test_native_wiring.gd)、`tests/unit/core/`、`tests/unit/services/` 与 `tests/unit/adapters/` 单测查看当前已交付能力；完整玩法、默认一挂即用入口与创作工具按路线图逐步推进。
+**开发状态**　Step 0 至 Step 4（含[俯视与横版探索](tests/unit/modules/test_exploration_module.gd)、[实时弹幕战斗与统一结算](tests/unit/modules/test_combat_module.gd)及[探索战斗联调](tests/unit/modules/test_gameplay_flow.gd)）已全部验收，可按[玩法指南](docs/guide/gameplay-flow.md)在空工程中运行四场遭遇。当前进入 [Step 5](docs/architecture/ROADMAP.md)（官方默认装配入口、中性可玩沙盒、内容创作与玩家包流程、VitePress 文档站）设计讨论阶段。
 
 ## 游戏团队怎样使用它
 
