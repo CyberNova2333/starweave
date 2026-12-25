@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "hooks": {
+    "postToolUse": [
+      {
+        "matcher": "Write|Shell|Task",
+        "command": "python3 -B tools/rework_guard.py hook cursor"
+      }
+    ]
+  }
+}

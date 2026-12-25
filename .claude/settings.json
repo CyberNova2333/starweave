@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "python3 -B \"${CLAUDE_PROJECT_DIR}/tools/rework_guard.py\" hook claude", "timeout": 3 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(Edit|Write|MultiEdit|Bash|Agent|Task)$",
+        "hooks": [
+          { "type": "command", "command": "python3 -B \"${CLAUDE_PROJECT_DIR}/tools/rework_guard.py\" hook claude", "timeout": 3 }
+        ]
+      }
+    ]
+  }
+}
