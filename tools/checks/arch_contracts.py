@@ -195,6 +195,25 @@ def _iter_load_call_relative_refs(
 
 # 入口是 L0 中唯一由主场景持有的节点。其他 L0 代码和 L1 不持有场景对象。
 _HOST_PATH = "addons/starweave/engine/kernel/engine_host.gd"
+# Step 5A（ADR-0011）正式批准的 L4 官方默认运行时公开入口；仅这三项对同层 L4_SAMPLES / L4_EDITOR 开放。
+_L4_RUNTIME_PUBLIC_PATHS = frozenset(
+    {
+        "addons/starweave/runtime/game_runtime.gd",
+        "addons/starweave/runtime/runtime_boot_config.gd",
+        "addons/starweave/runtime/game_runtime.tscn",
+    }
+)
+# P2 / P3c（ADR-0019）随插件发布包注入 addons/starweave/ 根目录的只读法务许可与声明纯文本；
+# 仅向 L4_SAMPLES 精准放行只读访问（严禁放行 plugin.gd、editor/ 或目录前缀探测）。
+_L4_ADDON_LEGAL_PATHS = frozenset(
+    {
+        "addons/starweave/LICENSE",
+        "addons/starweave/LICENSE-ADDITIONAL_TERMS-zh-CN.md",
+        "addons/starweave/LICENSE-ADDITIONAL_TERMS-en.md",
+        "addons/starweave/ASSETS_LICENSES.md",
+        "addons/starweave/THIRD_PARTY_NOTICES.md",
+    }
+)
 _SCENE_TYPES = frozenset({
     "Node",
     "SceneTree",
@@ -324,6 +343,10 @@ _LAYER_ORDER = {
     "L2_SERVICES": 2,
     "L3_MODULES": 3,
     "L3_ADAPTERS": 3,
+    "L4_RUNTIME": 4,
+    "L4_AUTHORING": 4,
+    "L4_UI": 4,
+    "L4_PACKS": 4,
     "L4_EDITOR": 4,
     "L4_SAMPLES": 4,
 }
@@ -340,6 +363,14 @@ def classify_layer(rel_path: str) -> tuple[str, str]:
             return ("L0_CONTRACTS", area)
         if area in _MODULE_LAYERS:
             return (_MODULE_LAYERS[area], _extract_layer_submod(parts))
+    if norm == "addons/starweave/runtime" or norm.startswith("addons/starweave/runtime/"):
+        return ("L4_RUNTIME", "runtime")
+    if norm == "addons/starweave/authoring" or norm.startswith("addons/starweave/authoring/"):
+        return ("L4_AUTHORING", "authoring")
+    if norm == "addons/starweave/ui" or norm.startswith("addons/starweave/ui/"):
+        return ("L4_UI", "ui")
+    if norm == "addons/starweave/packs" or norm.startswith("addons/starweave/packs/"):
+        return ("L4_PACKS", "packs")
     if norm == "addons/starweave" or norm.startswith("addons/starweave/"):
         return ("L4_EDITOR", "editor")
     if is_third_party_addon_file(norm):
@@ -371,6 +402,43 @@ def _is_dependency_allowed(src: tuple[str, str], dst: tuple[str, str], dst_path:
         if s_layer == "L1_CORE":
             return False, "领域模块不能依赖场景入口，请在启动时传入所需接口。"
         return True, ""
+
+    if d_layer == "L4_RUNTIME":
+        if dst_path in _L4_RUNTIME_PUBLIC_PATHS:
+            return True, ""
+        return False, f"不能直接引用运行时内部实现（{dst_path}），请仅使用已批准的 L4 运行时公开入口。"
+    if d_layer == "L4_AUTHORING":
+        # ADR-0011：严禁将 L4 创作编译耦合进 L4_RUNTIME 默认运行时入口。
+        if s_layer == "L4_RUNTIME":
+            return False, f"L4_RUNTIME 不能依赖 L4_AUTHORING（{dst_path}），严禁将创作编译耦合进默认运行时入口。"
+        # 仅放行 addons/starweave/authoring/public/ 下的具体文件，阻断 internal/、根目录私有脚本与目录前缀探测。
+        parts = dst_path.split("/")
+        if len(parts) > 4 and parts[3] == "public" and parts[-1] != "__dir__":
+            return True, ""
+        return False, f"不能直接引用创作套件内部实现（{dst_path}），请仅使用 authoring/public/ 公开接口。"
+    if d_layer == "L4_UI":
+        # ADR-0014：默认 UI 组件完全可选，严禁 L4_RUNTIME / L4_AUTHORING / L4_PACKS 反向依赖 L4_UI。
+        if s_layer in ("L4_RUNTIME", "L4_AUTHORING", "L4_PACKS"):
+            return False, f"{s_layer} 不能依赖 L4_UI（{dst_path}），默认界面组件须由游戏按需挂载。"
+        # 仅放行 addons/starweave/ui/public/ 下的具体文件，阻断 internal/、根目录私有脚本与目录前缀探测。
+        parts = dst_path.split("/")
+        if len(parts) > 4 and parts[3] == "public" and parts[-1] != "__dir__":
+            return True, ""
+        return False, f"不能直接引用默认界面内部实现（{dst_path}），请仅使用 ui/public/ 公开组件。"
+    if d_layer == "L4_PACKS":
+        # ADR-0015：严禁底层与 L4_RUNTIME / L4_AUTHORING / L4_UI 反向依赖玩家包运行/导出层。
+        if s_layer in ("L4_RUNTIME", "L4_AUTHORING", "L4_UI"):
+            return False, f"{s_layer} 不能依赖 L4_PACKS（{dst_path}），玩家内容包能力须由上层游戏或编辑器按需接入。"
+        # 仅放行 addons/starweave/packs/public/ 下的具体文件，阻断 internal/、根目录私有脚本与目录前缀探测。
+        parts = dst_path.split("/")
+        if len(parts) > 4 and parts[3] == "public" and parts[-1] != "__dir__":
+            return True, ""
+        return False, f"不能直接引用玩家内容包内部实现（{dst_path}），请仅使用 packs/public/ 公开接口。"
+
+    if d_layer == "L4_EDITOR":
+        if s_layer == "L4_SAMPLES" and dst_path in _L4_ADDON_LEGAL_PATHS:
+            return True, ""
+        return False, f"不能直接引用其他模块的内部实现（{dst_path}），请使用其公开接口。"
 
     # 只认 engine/<分区>/<模块>/public/，文件名或内部目录中的同名子目录不授予访问权。
     parts = dst_path.split("/")
@@ -892,6 +960,13 @@ def run_arch_contract_checks(
                 exists = resolved_target.exists()
             except OSError:
                 exists = False
+            if not exists and target_rel in _L4_ADDON_LEGAL_PATHS:
+                try:
+                    root_legal = (root / Path(target_rel).name).resolve()
+                    root_legal.relative_to(resolved_root)
+                    exists = root_legal.is_file()
+                except (OSError, ValueError):
+                    exists = False
             if not exists:
                 findings.append(
                     Finding(

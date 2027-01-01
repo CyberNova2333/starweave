@@ -20,6 +20,10 @@ from .common import (
 )
 
 _PINNED_SHA_USES_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)@([0-9a-f]{40})$")
+_DOCS_SNAPSHOT_WORKFLOW_PATH = ".github/workflows/docs-pages.yml"
+_DOCS_SNAPSHOT_CALL_RE = re.compile(
+    r"^CyberNova2333/cybernova-docs/\.github/workflows/build-snapshot\.yml@[0-9a-f]{40}$"
+)
 _DOCKER_SHA256_RE = re.compile(r"^docker://[^\s@]+@sha256:[0-9a-f]{64}$")
 _TOPIC_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _WORKFLOW_PATH_RE = re.compile(r"^\.github/workflows/[A-Za-z0-9._-]+\.ya?ml$")
@@ -1322,6 +1326,7 @@ def _check_permissions_map(
     scope_label: str,
     perms: dict[str, str],
     raw_scalar: str | None,
+    allowed_write_keys: frozenset[str] = frozenset(),
 ) -> list[Finding]:
     findings: list[Finding] = []
     if raw_scalar is not None and raw_scalar:
@@ -1338,6 +1343,8 @@ def _check_permissions_map(
             )
     for k, v in perms.items():
         clean_v = v.strip().rstrip(",").lower()
+        if clean_v == "write" and k in allowed_write_keys:
+            continue
         if clean_v not in ("read", "none"):
             findings.append(
                 Finding(
@@ -1751,6 +1758,8 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
                     "timeout_minutes": None,
                     "timeout_line": lineno,
                     "uses": None,
+                    "uses_count": 0,
+                    "has_runs_on": False,
                     "has_steps": False,
                     "steps": [],
                     "permissions_line": 0,
@@ -1859,7 +1868,10 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
                             block_scalar_indent = indent
                     else:
                         job_rec["uses"] = (jval, lineno)
+                        job_rec["uses_count"] = int(job_rec["uses_count"]) + 1  # type: ignore[arg-type]
                         last_job_scalar_key = "uses"
+                elif jkey == "runs-on":
+                    job_rec["has_runs_on"] = True
                 elif jkey == "permissions":
                     job_rec["permissions_line"] = lineno
                     if _BLOCK_SCALAR_RE.match(jraw):
@@ -2256,6 +2268,7 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
         )
 
     # 逐 Job 校验 GOV-004 / GOV-005 / GOV-006
+    snapshot_write_granted = False
     for job_id, rec in jobs.items():
         job_name = rec["name"]
         findings.extend(
@@ -2267,7 +2280,23 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
             )
         )
 
-        # Job 级 permissions 同样严禁提升 write 权限或留空未声明
+        # Job 级 permissions 严禁提升 write 权限或留空未声明（ADR-0018 仅对 docs-pages.yml 中固定 SHA 调用中央文档站快照的纯复用 Job 放行 contents: write）
+        job_uses = rec["uses"]
+        allowed_job_write_keys: frozenset[str] = frozenset()
+        if (
+            rel_path == _DOCS_SNAPSHOT_WORKFLOW_PATH
+            and not snapshot_write_granted
+            and isinstance(rec["permissions_map"], dict)
+            and rec["permissions_map"].get("contents", "").lower() == "write"
+            and not rec["has_steps"]
+            and not rec["has_runs_on"]
+            and int(rec["uses_count"]) == 1  # type: ignore[arg-type]
+            and isinstance(job_uses, tuple)
+            and bool(_DOCS_SNAPSHOT_CALL_RE.match(str(job_uses[0])))
+        ):
+            snapshot_write_granted = True
+            allowed_job_write_keys = frozenset({"contents"})
+
         jperm_line = int(rec["permissions_line"])  # type: ignore[arg-type]
         if jperm_line > 0:
             jperm_map = rec["permissions_map"]
@@ -2293,10 +2322,10 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
                     f"Job `{job_id}`",
                     jperm_map,  # type: ignore[arg-type]
                     jperm_scalar,  # type: ignore[arg-type]
+                    allowed_write_keys=allowed_job_write_keys,
                 )
             )
 
-        job_uses = rec["uses"]
         if isinstance(job_uses, tuple):
             findings.extend(_validate_uses_pinning(rel_path, int(job_uses[1]), str(job_uses[0])))
 

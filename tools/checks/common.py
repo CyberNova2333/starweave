@@ -65,7 +65,11 @@ KNOWN_TEXT_EXTENSIONS = frozenset(
         ".html",
         ".css",
         ".js",
+        ".mjs",
+        ".cjs",
         ".ts",
+        ".mts",
+        ".vue",
         ".lock",
         ".svg",
         ".gdextension",
@@ -369,7 +373,13 @@ def list_repo_entries(root: Path, is_snapshot: bool = False) -> tuple[list[str],
 
     regulars_list: list[str] = []
     symlinks_list: list[str] = []
-    skip_dirs = {".git"} if is_snapshot else {".git", ".godot", "__pycache__", ".pytest_cache", ".venv"}
+    skip_dirs = (
+        {".git"}
+        if is_snapshot
+        else {".git", ".godot", "__pycache__", ".pytest_cache", ".venv", "node_modules"}
+    )
+    skip_rel_prefixes = () if is_snapshot else (".vitepress/dist", ".vitepress/cache", "samples/rust_extensions/target")
+    skip_root_dirs = () if is_snapshot else ("dist",)
     for dirpath, dirnames, filenames in os.walk(root):
         base = Path(dirpath)
         kept_dirs: list[str] = []
@@ -380,6 +390,9 @@ def list_repo_entries(root: Path, is_snapshot: bool = False) -> tuple[list[str],
             if dpath.is_symlink():
                 symlinks_list.append(to_posix_rel(root, dpath))
             else:
+                drel = to_posix_rel(root, dpath)
+                if drel in skip_root_dirs or any(drel == pref or drel.endswith(f"/{pref}") for pref in skip_rel_prefixes):
+                    continue
                 kept_dirs.append(d)
         dirnames[:] = kept_dirs
         for name in sorted(filenames):
