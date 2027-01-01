@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="QuestResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/quest_rule_resource.gd" id="1_qle40"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/action_call_resource.gd" id="2_03d76"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/condition_resource.gd" id="3_srlq6"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/quest_resource.gd" id="4_rfrt1"]
+
+[sub_resource type="Resource" id="Resource_d6id6"]
+script = ExtResource("3_srlq6")
+kind = 1
+flag_id = "cave_unlocked"
+
+[sub_resource type="Resource" id="Resource_pmfil"]
+script = ExtResource("1_qle40")
+rule_id = "accept_survey"
+from_stage = "idle"
+event_id = "accepted_survey"
+to_stage = "investigating"
+condition = SubResource("Resource_d6id6")
+
+[sub_resource type="Resource" id="Resource_2wa4g"]
+script = ExtResource("3_srlq6")
+kind = 1
+flag_id = "cleared:base:cavern_warden"
+
+[sub_resource type="Resource" id="Resource_unrcb"]
+script = ExtResource("1_qle40")
+rule_id = "resolve_warden"
+from_stage = "investigating"
+event_id = "warden_resolved"
+to_stage = "warden_cleared"
+condition = SubResource("Resource_2wa4g")
+
+[sub_resource type="Resource" id="Resource_iw52a"]
+script = ExtResource("3_srlq6")
+kind = 1
+flag_id = "cleared:base:cavern_warden"
+
+[sub_resource type="Resource" id="Resource_51emu"]
+script = ExtResource("1_qle40")
+rule_id = "complete_survey"
+from_stage = "warden_cleared"
+event_id = "reported_guide"
+to_stage = "completed"
+condition = SubResource("Resource_iw52a")
+
+[resource]
+script = ExtResource("4_rfrt1")
+id = "base:cavern_survey"
+initial_stage = "idle"
+stages = PackedStringArray("idle", "investigating", "warden_cleared", "completed")
+rules = Array[ExtResource("1_qle40")]([SubResource("Resource_pmfil"), SubResource("Resource_unrcb"), SubResource("Resource_51emu")])

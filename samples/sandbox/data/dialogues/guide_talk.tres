@@ -1,0 +1,134 @@
+[gd_resource type="Resource" script_class="DeclarativeDialogueResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/dialogue_node_resource.gd" id="1_m7qwu"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/action_call_resource.gd" id="2_5sgem"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/condition_resource.gd" id="3_a273h"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/dialogue_choice_resource.gd" id="4_bxswi"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/declarative_dialogue_resource.gd" id="5_1lvfp"]
+
+[sub_resource type="Resource" id="Resource_uwgcv"]
+script = ExtResource("3_a273h")
+kind = 5
+quest_id = "base:cavern_survey"
+required_stage = "completed"
+
+[sub_resource type="Resource" id="Resource_c7pik"]
+script = ExtResource("1_m7qwu")
+node_id = "start"
+node_kind = 1
+tags = PackedStringArray()
+branch_condition = SubResource("Resource_uwgcv")
+then_node_id = "already_done"
+else_node_id = "check_warden"
+
+[sub_resource type="Resource" id="Resource_gv8s4"]
+script = ExtResource("3_a273h")
+kind = 1
+flag_id = "cleared:base:cavern_warden"
+
+[sub_resource type="Resource" id="Resource_7r4pw"]
+script = ExtResource("1_m7qwu")
+node_id = "check_warden"
+node_kind = 1
+tags = PackedStringArray()
+branch_condition = SubResource("Resource_gv8s4")
+then_node_id = "report_victory"
+else_node_id = "check_unlocked"
+
+[sub_resource type="Resource" id="Resource_k42ks"]
+script = ExtResource("3_a273h")
+kind = 1
+flag_id = "cave_unlocked"
+
+[sub_resource type="Resource" id="Resource_87u3x"]
+script = ExtResource("1_m7qwu")
+node_id = "check_unlocked"
+node_kind = 1
+tags = PackedStringArray()
+branch_condition = SubResource("Resource_k42ks")
+then_node_id = "remind_cavern"
+else_node_id = "intro_offer"
+
+[sub_resource type="Resource" id="Resource_uomq7"]
+script = ExtResource("2_5sgem")
+flag_id = "cave_unlocked"
+
+[sub_resource type="Resource" id="Resource_jhj4b"]
+script = ExtResource("2_5sgem")
+kind = 2
+item_id = "base:herb"
+
+[sub_resource type="Resource" id="Resource_le3xl"]
+script = ExtResource("4_bxswi")
+text = "接下委托（领取药草并开启矿洞门）"
+next_node_id = "accepted"
+actions = Array[ExtResource("2_5sgem")]([SubResource("Resource_uomq7"), SubResource("Resource_jhj4b")])
+
+[sub_resource type="Resource" id="Resource_sgo5c"]
+script = ExtResource("3_a273h")
+kind = 1
+flag_id = "crate_opened"
+
+[sub_resource type="Resource" id="Resource_6axww"]
+script = ExtResource("4_bxswi")
+text = "我已备好补给箱药草，直接开门（需先开箱）"
+next_node_id = "accepted"
+condition = SubResource("Resource_sgo5c")
+actions = Array[ExtResource("2_5sgem")]([SubResource("Resource_uomq7")])
+
+[sub_resource type="Resource" id="Resource_wapvf"]
+script = ExtResource("4_bxswi")
+text = "暂时离开"
+next_node_id = "END"
+
+[sub_resource type="Resource" id="Resource_8mxxu"]
+script = ExtResource("1_m7qwu")
+node_id = "intro_offer"
+speaker = "雾灯村向导"
+text = "东边的回声矿洞近来震动不止，石像守卫也挡住了通道。你愿意前去查明吗？"
+tags = PackedStringArray()
+choices = Array[ExtResource("4_bxswi")]([SubResource("Resource_le3xl"), SubResource("Resource_6axww"), SubResource("Resource_wapvf")])
+
+[sub_resource type="Resource" id="Resource_arfcw"]
+script = ExtResource("1_m7qwu")
+node_id = "accepted"
+speaker = "雾灯村向导"
+text = "矿洞铁门已为你解锁，还请带上这株雾叶药草。遇到守卫时可以选择战斗、防御后饶恕，或先撤退整备。"
+next_node_id = "END"
+tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_g2nnv"]
+script = ExtResource("1_m7qwu")
+node_id = "remind_cavern"
+speaker = "雾灯村向导"
+text = "东侧回声矿洞已经开放，进入后可按方向键上跳跃平台，平息石像守卫后再回来告诉我。"
+next_node_id = "END"
+tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_673o2"]
+script = ExtResource("2_5sgem")
+kind = 2
+item_id = "currency:gold"
+amount = 20
+
+[sub_resource type="Resource" id="Resource_kk5ma"]
+script = ExtResource("1_m7qwu")
+node_id = "report_victory"
+speaker = "雾灯村向导"
+text = "矿洞终于恢复平静了！太感谢你，这 20 枚金币请务必收下。"
+next_node_id = "END"
+tags = PackedStringArray()
+actions = Array[ExtResource("2_5sgem")]([SubResource("Resource_673o2")])
+
+[sub_resource type="Resource" id="Resource_s68x5"]
+script = ExtResource("1_m7qwu")
+node_id = "already_done"
+speaker = "雾灯村向导"
+text = "雾灯村与回声矿洞如今都安宁如初。随时可以在石碑或菜单中保存进度。"
+next_node_id = "END"
+tags = PackedStringArray()
+
+[resource]
+script = ExtResource("5_1lvfp")
+id = "base:guide_talk"
+nodes = Array[ExtResource("1_m7qwu")]([SubResource("Resource_c7pik"), SubResource("Resource_7r4pw"), SubResource("Resource_87u3x"), SubResource("Resource_8mxxu"), SubResource("Resource_arfcw"), SubResource("Resource_g2nnv"), SubResource("Resource_kk5ma"), SubResource("Resource_s68x5")])

@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_act_resource.gd" id="1_iir41"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_resource.gd" id="2_v066g"]
+
+[sub_resource type="Resource" id="Resource_g838j"]
+script = ExtResource("1_iir41")
+id = "calm"
+label = "安抚回声"
+response = "你轻声哼唱，回声蝙蝠收起了双翼！"
+
+[resource]
+script = ExtResource("2_v066g")
+id = "cavern_bat"
+display_name = "回声蝙蝠"
+max_hp = 14
+def = 1
+exp_reward = 10
+gold_reward = 8
+acts = Array[ExtResource("1_iir41")]([SubResource("Resource_g838j")])
+pattern_id = "sweep"
+dialogue_lines = PackedStringArray("吱吱——洞顶在回响！")

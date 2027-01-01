@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ItemResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/item_resource.gd" id="1_oyffo"]
+
+[resource]
+script = ExtResource("1_oyffo")
+id = "base:herb"
+display_name = "雾叶药草"
+tags = PackedStringArray()
+usable_in_battle = true
+heal_hp = 10

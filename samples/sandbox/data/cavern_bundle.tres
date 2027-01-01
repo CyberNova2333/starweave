@@ -1,0 +1,24 @@
+[gd_resource type="Resource" script_class="ContentBundleResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/character_resource.gd" id="1_e5uty"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/declarative_dialogue_resource.gd" id="2_702ev"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/encounter_resource.gd" id="3_2bbi1"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/encounters/cavern_bat.tres" id="4_mhxlk"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/encounters/cavern_warden.tres" id="5_e2j6m"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/item_resource.gd" id="6_lpbkx"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/map_entry_resource.gd" id="7_s3k54"]
+[ext_resource type="PackedScene" path="res://samples/sandbox/rooms/cavern.tscn" id="8_b1xaj"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/quest_resource.gd" id="9_df26x"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/content_bundle_resource.gd" id="10_e8j43"]
+
+[sub_resource type="Resource" id="Resource_8v5mc"]
+script = ExtResource("7_s3k54")
+map_id = "base:cavern"
+display_name = "回声矿洞"
+scene = ExtResource("8_b1xaj")
+default_mode_id = &"side"
+
+[resource]
+script = ExtResource("10_e8j43")
+encounters = Array[ExtResource("3_2bbi1")]([ExtResource("4_mhxlk"), ExtResource("5_e2j6m")])
+maps = Array[ExtResource("7_s3k54")]([SubResource("Resource_8v5mc")])

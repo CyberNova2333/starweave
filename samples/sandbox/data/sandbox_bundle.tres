@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ContentBundleResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/character_resource.gd" id="1_o3suw"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/declarative_dialogue_resource.gd" id="2_psb3e"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/encounter_resource.gd" id="3_763kc"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/village_bundle.tres" id="4_72enb"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/cavern_bundle.tres" id="5_8dexb"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/item_resource.gd" id="6_hkhr7"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/map_entry_resource.gd" id="7_tarlo"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/quest_resource.gd" id="8_fncq0"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/content_bundle_resource.gd" id="9_bn3q4"]
+
+[resource]
+script = ExtResource("9_bn3q4")
+included_bundles = Array[Resource]([ExtResource("4_72enb"), ExtResource("5_8dexb")])
