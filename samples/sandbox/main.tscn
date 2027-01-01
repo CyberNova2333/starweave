@@ -1,0 +1,58 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://samples/sandbox/main.gd" id="1_je5eh"]
+[ext_resource type="PackedScene" path="res://samples/sandbox/ui/sandbox_hud.tscn" id="2_nhueh"]
+[ext_resource type="Script" path="res://samples/sandbox/ui/sandbox_hud.gd" id="3_176nn"]
+[ext_resource type="PackedScene" path="res://addons/starweave/ui/public/default_dialogue_box.tscn" id="4_knh4g"]
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_dialogue_box.gd" id="5_nkr6q"]
+[ext_resource type="PackedScene" path="res://addons/starweave/ui/public/default_battle_overlay.tscn" id="6_7bbsc"]
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_battle_overlay.gd" id="7_33lw1"]
+[ext_resource type="Texture2D" path="res://samples/sandbox/assets/sprites/kenney_1bit_colored_transparent.png" id="8_dvv1q"]
+[ext_resource type="PackedScene" path="res://addons/starweave/ui/public/default_pause_save_menu.tscn" id="9_l5gk6"]
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_pause_save_menu.gd" id="10_rrkj0"]
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_ohrgh"]
+atlas = ExtResource("8_dvv1q")
+region = Rect2(624, 160, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_upc6p"]
+atlas = ExtResource("8_dvv1q")
+region = Rect2(480, 176, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_45cxw"]
+atlas = ExtResource("8_dvv1q")
+region = Rect2(416, 128, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_qsp1p"]
+atlas = ExtResource("8_dvv1q")
+region = Rect2(416, 128, 16, 16)
+
+[sub_resource type="AtlasTexture" id="AtlasTexture_pceom"]
+atlas = ExtResource("8_dvv1q")
+region = Rect2(480, 96, 16, 16)
+
+[node name="SandboxMain" type="Node2D" unique_id=1094934938]
+script = ExtResource("1_je5eh")
+
+[node name="SandboxHud" type="CanvasLayer" parent="." unique_id=1924172762 instance=ExtResource("2_nhueh")]
+layer = 20
+script = ExtResource("3_176nn")
+
+[node name="DialogueBox" type="CanvasLayer" parent="." unique_id=724733332 instance=ExtResource("4_knh4g")]
+layer = 40
+script = ExtResource("5_nkr6q")
+
+[node name="BattleOverlay" type="CanvasLayer" parent="." unique_id=1888931913 instance=ExtResource("6_7bbsc")]
+layer = 35
+script = ExtResource("7_33lw1")
+soul_texture = SubResource("AtlasTexture_ohrgh")
+bullet_texture = SubResource("AtlasTexture_upc6p")
+default_enemy_texture = SubResource("AtlasTexture_45cxw")
+enemy_textures = {
+"cavern_bat": SubResource("AtlasTexture_qsp1p"),
+"stone_warden": SubResource("AtlasTexture_pceom")
+}
+
+[node name="PauseSaveMenu" type="CanvasLayer" parent="." unique_id=1999791706 instance=ExtResource("9_l5gk6")]
+layer = 50
+script = ExtResource("10_rrkj0")
