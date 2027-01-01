@@ -79,7 +79,7 @@ gh workflow run web_preview.yml --repo CyberNova2333/starweave --ref main -f dep
 
 以下步骤会修改外部配置或公开发布网页；普通推送 `main` 不会执行它们。
 
-1. 推送前只读确认中央文档开关不会意外触发：`gh variable get DOCS_SNAPSHOT_ENABLED --repo CyberNova2333/starweave`（不存在或非 `true` 时 `docs-pages.yml` 自动快照关闭）。若无法确认，暂停推送。
+1. 以下为首次 Pages 上线时的历史步骤记录；当前中央文档站已按 [ADR-0021](../docs/adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md) 启用来源快照自动发布（不再使用 `DOCS_SNAPSHOT_ENABLED` 变量），网页预览自身的 `WEB_PREVIEW_ENABLED` 与手动 `deploy=true` 双开关保持不变。
 2. 确认域名 DNS：CNAME `starweave.cbnv.me` 指向 `cybernova2333.github.io`（可用 `dig +short CNAME starweave.cbnv.me` 核对）。
 3. 启用 GitHub Actions 驱动的 Pages 并登记自定义域名（初次强制 HTTPS 保持关闭，等证书签发）：
 

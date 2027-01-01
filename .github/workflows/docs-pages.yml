@@ -55,8 +55,8 @@ jobs:
   snapshot:
     name: 发布文档站快照
     needs: verify
-    # 必须先通过只读 verify 校验同提交双语完整性；中央站登记来源前仅允许手动预检。
-    if: needs.verify.result == 'success' && github.ref == 'refs/heads/main' && (vars.DOCS_SNAPSHOT_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.skip_deploy))
+    # 必须先通过只读 verify 校验同提交双语完整性；main 自动发布来源快照，手动 skip_deploy=true 仅预检（边界见 ADR-0021）。
+    if: needs.verify.result == 'success' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
     uses: CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@87a462a08aa20d9dbf607699dc602de9f9b8b3c7
@@ -65,4 +65,3 @@ jobs:
     secrets:
       DOCS_DISPATCH_APP_CLIENT_ID: ${{ secrets.DOCS_DISPATCH_APP_CLIENT_ID }}
       DOCS_DISPATCH_APP_PRIVATE_KEY: ${{ secrets.DOCS_DISPATCH_APP_PRIVATE_KEY }}
-      DOCS_DISPATCH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
