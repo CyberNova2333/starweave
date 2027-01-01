@@ -1,0 +1,329 @@
+Godot 4.8 Standard Android Export Template — Additional Runtime Component Notices
+Godot 4.8 官方 Android 导出模板额外随包运行时组件声明
+======================================================================
+
+Scope & Notice Classification / 适用范围与声明分类说明
+------------------------------------------------------
+This notice applies specifically to the Android Release APK of Starweave Sandbox
+built with the official Godot 4.8.stable Android export template
+(`android_release.apk` / `android_source.zip`; `compileSdk=36`, `targetSdk=36`,
+`minSdk=24`, `buildTools=36.1.0`, `androidGradlePlugin=8.13.2`,
+`ndkVersion=29.0.14206865`, `kotlinVersion=2.1.21`).
+
+Godot's built-in `Engine.get_license_text()`, `Engine.get_copyright_info()`, and
+`Engine.get_license_info()` cover the Godot Engine core (MIT) and its C/C++
+third-party libraries (including the full text of the Apache License, Version 2.0).
+However, the official Android export template also packages native and JVM/DEX
+runtime libraries outside `Engine.get_copyright_info()`, and its `build.gradle`
+excludes `META-INF/LICENSE` and `META-INF/NOTICE` during APK packaging.
+
+To maintain strict provenance accuracy:
+- Sections 1 through 4 below contain maintainer-authored component inventories and
+  attribution summaries derived from actual APK evidence (`lib/arm64-v8a/`,
+  `META-INF/`, `kotlin/`, `android_source.zip` build metadata, and defined classes
+  in `classes.dex`) together with the corresponding upstream project metadata.
+- Sections 5 through 8 below reproduce verbatim upstream license texts and
+  official Apache-2.0 Section 4(d) NOTICE files required or applicable for runtime
+  components actually present in this APK.
+- All third-party components and derived code listed in this document are governed
+  exclusively by their respective upstream licenses and are NOT subject to
+  Starweave's AGPLv3 Additional Terms.
+
+1. LLVM C++ Standard Library (`lib/arm64-v8a/libc++_shared.so`)
+---------------------------------------------------------------
+Component:  LLVM libc++ / libc++abi / libunwind shared runtime (`libc++_shared.so`),
+            dynamically linked (`DT_NEEDED`) by `libgodot_android.so`.
+Origin:     Android NDK `29.0.14206865` (r29) toolchain declared in the official
+            Godot 4.8.stable Android export template (`android_source.zip`
+            `config.gradle`: `ndkVersion = '29.0.14206865'`; ELF `.comment`:
+            `Android (13989888, +pgo, +bolt, +lto, +mlgo, based on r563880c) clang
+            version 21.0.0`, `LLD 21.0.0`).
+Attribution Summary (maintainer-authored):
+            LLVM Project Contributors; The Android Open Source Project.
+License:    Apache License, Version 2.0 with LLVM Exceptions
+            (`Apache-2.0 WITH LLVM-exception`).
+Full Text & Provenance:
+            The Apache License, Version 2.0 full text is provided in the
+            accompanying Godot third-party license texts (`Engine.get_license_info()`
+            / `LICENSES/GODOT_RUNTIME_AND_THIRD_PARTY.txt`). The verbatim
+            `LLVM Exceptions to the Apache 2.0 License` text in Section 5 below
+            was verified against upstream LLVM 21 (`llvm/llvm-project` tag
+            `llvmorg-21.1.0`, `libcxx/LICENSE.TXT`) matching the template's
+            Clang 21 toolchain (this does not claim extraction of a separate
+            official NDK 29 NOTICE file).
+
+2. AndroidX Jetpack Libraries (`androidx.*` & `androidx.core` compat classes)
+-----------------------------------------------------------------------------
+Evidence breakdown in the official Godot 4.8.stable Release APK:
+- Total `META-INF/androidx.*.version` metadata files in APK: 21
+  - 15 files with valid resolved semantic versions (3 direct + 12 transitive)
+  - 6 files containing Gradle writeVersionFile property placeholders rather than
+    resolved version strings (exact version not determinable from APK `.version`
+    metadata alone)
+- Additional AndroidX artifact groups identified via defined classes in `classes.dex`
+  with no `META-INF/androidx.*.version` file (exact version not determinable from
+  APK metadata alone): 2 (`androidx.collection`, `androidx.concurrent:concurrent-futures`)
+- Total listed AndroidX artifact coordinates below: 23 (3 direct + 20 transitive)
+
+2.1 Direct dependencies declared in Godot 4.8.stable `android_source.zip`
+    (`build.gradle` / `dataLib/build.gradle`) with confirmed versions in
+    `META-INF/androidx.*.version` (3 artifacts):
+  - androidx.fragment:fragment:1.8.6
+  - androidx.core:core-splashscreen:1.0.1
+  - androidx.documentfile:documentfile:1.1.0
+
+2.2 Transitive AndroidX artifacts with confirmed versions in
+    `META-INF/androidx.*.version` (12 artifacts):
+  - androidx.activity:activity:1.8.1
+  - androidx.annotation:annotation-experimental:1.4.0
+  - androidx.core:core:1.8.0 (including bundled `android.support.v4.*` compat IPC classes)
+  - androidx.core:core-ktx:1.2.0
+  - androidx.customview:customview:1.0.0
+  - androidx.loader:loader:1.0.0
+  - androidx.profileinstaller:profileinstaller:1.3.1
+  - androidx.savedstate:savedstate:1.2.1
+  - androidx.startup:startup-runtime:1.1.1
+  - androidx.tracing:tracing:1.0.0
+  - androidx.versionedparcelable:versionedparcelable:1.1.1
+  - androidx.viewpager:viewpager:1.0.0
+
+2.3 Transitive AndroidX artifacts whose `META-INF/androidx.*.version` files contain
+    Gradle property placeholder strings (`task '...:writeVersionFile' property 'version'`;
+    version undetermined from APK `.version` metadata alone; 6 files):
+  - androidx.arch.core:core-runtime
+  - androidx.lifecycle:lifecycle-livedata
+  - androidx.lifecycle:lifecycle-livedata-core
+  - androidx.lifecycle:lifecycle-runtime
+  - androidx.lifecycle:lifecycle-viewmodel
+  - androidx.lifecycle:lifecycle-viewmodel-savedstate
+
+2.4 Additional AndroidX artifact groups identified via defined classes in
+    `classes.dex` (no `.version` file in APK; version undetermined from APK metadata
+    alone; 2 artifact groups):
+  - androidx.collection (`androidx.collection.*` classes in `classes.dex`)
+  - androidx.concurrent:concurrent-futures (`androidx.concurrent.futures.*` classes in `classes.dex`)
+
+Note: Pure-Java sibling JARs within already-listed groups (`androidx.annotation:annotation`,
+`androidx.arch.core:core-common`, `androidx.lifecycle:lifecycle-common`) also carry no
+separate `.version` files in the APK and are covered by the same AOSP `Apache-2.0` license.
+
+Attribution Summary (maintainer-authored):
+            The Android Open Source Project.
+License:    Apache License, Version 2.0 (`Apache-2.0`).
+Full Text:  Provided in the accompanying Godot third-party license texts
+            (`Apache-2.0`).
+
+3. Kotlin Standard Library, Kotlinx Coroutines, JetBrains Annotations &
+   Third-Party Derived Code in `kotlin-stdlib`
+-----------------------------------------------------------------------
+Each JetBrains runtime component below is documented separately according to its
+own upstream distribution (the Kotlin Compiler `license/NOTICE.txt` is NOT reused
+as a `kotlin-stdlib` NOTICE, and no separate NOTICE file is invented where the
+upstream artifact does not provide one).
+
+3.1 Kotlin Standard Library (`org.jetbrains.kotlin:kotlin-stdlib`, version `2.1.21`)
+  APK Evidence:
+    `config.gradle` (`kotlinVersion = '2.1.21'`), `kotlin-tooling-metadata.json`,
+    `kotlin/*.kotlin_builtins`, and `kotlin.*` defined classes in `classes.dex`.
+  Upstream License & NOTICE Status (`JetBrains/kotlin` tag `v2.1.21`):
+    JetBrains-authored code is licensed under `Apache-2.0` (`license/LICENSE.txt`;
+    full text provided in the accompanying Godot third-party license texts). The
+    published `kotlin-stdlib-2.1.21.jar` does not ship a separate `META-INF/NOTICE`
+    file.
+  Attribution Summary (maintainer-authored, from upstream repository & source headers):
+    JetBrains s.r.o. and Kotlin Programming Language contributors.
+
+  Third-Party Derived Code Actually Present in `kotlin-stdlib` `2.1.21` (`classes.dex`)
+  (Verified strictly against `JetBrains/kotlin` `v2.1.21` `license/README.md` for
+  `libraries/stdlib` classes actually distributed in this APK; Kotlin compiler,
+  IDE, JS, Native, WASM, and test-data entries are not shipped in this APK):
+
+  (a) ThreeTenBP-derived code in `kotlin.time` (`libraries/stdlib/src/kotlin/time/Instant.kt`)
+      APK Evidence:
+        `kotlin.time.Instant`, `kotlin.time.InstantKt`, `kotlin.time.Instant$Companion`,
+        and related `kotlin.time` classes defined in `classes.dex`.
+      Upstream Attribution (`Instant.kt` & `v2.1.21/license/README.md`):
+        Based on the ThreeTenBp project.
+        Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
+      License:
+        BSD 3-Clause License (`BSD-3-Clause`). This derived code is governed solely
+        by its upstream BSD 3-Clause license and is NOT subject to Starweave's
+        AGPLv3 Additional Terms.
+      Full Text:
+        Reproduced verbatim in Section 6 below from
+        `JetBrains/kotlin` tag `v2.1.21` (`license/third_party/threetenbp_license.txt`).
+
+  (b) Boost Special Math Functions-derived code in `kotlin.math`
+      (`libraries/stdlib/jvm/src/kotlin/util/MathJVM.kt`)
+      APK Evidence:
+        `kotlin.math.MathKt__MathJVMKt` and `kotlin.math.MathKt` defined in `classes.dex`.
+      Upstream Attribution (`MathJVM.kt` & `v2.1.21/license/README.md`):
+        Inverse hyperbolic function implementations derived from boost special math
+        functions, Copyright Eric Ford & Hubert Holin 2001.
+      License:
+        Boost Software License - Version 1.0 (`BSL-1.0`). Governed solely by its
+        upstream BSL-1.0 license and NOT subject to Starweave's AGPLv3 Additional
+        Terms. Although BSL-1.0 exempts copies solely in machine-executable object
+        code generated by a source language processor, the verbatim license text
+        from `JetBrains/kotlin` tag `v2.1.21` (`license/third_party/boost_LICENSE.txt`)
+        is reproduced in Section 7 below for completeness.
+
+  (c) GWT-derived code in `kotlin.collections`
+      (`libraries/stdlib/src/kotlin/collections`)
+      APK Evidence:
+        `kotlin.collections.*` classes defined in `classes.dex`.
+      Upstream Origin (`v2.1.21/license/README.md`):
+        Derived from GWT, (C) 2007-08 Google Inc.
+      License:
+        Apache License, Version 2.0 (`Apache-2.0`; full text provided in the
+        accompanying Godot third-party license texts).
+
+  (d) Guava `UnsignedLongs`-derived code in `kotlin.UnsignedKt`
+      (`libraries/stdlib/jvm/src/kotlin/util/UnsignedJVM.kt`)
+      APK Evidence:
+        `kotlin.UnsignedKt` defined in `classes.dex`.
+      Upstream Origin (`UnsignedJVM.kt` & `v2.1.21/license/README.md`):
+        Derived from Guava's UnsignedLongs, (C) 2011 The Guava Authors.
+      License:
+        Apache License, Version 2.0 (`Apache-2.0`; full text provided in the
+        accompanying Godot third-party license texts).
+
+3.2 Kotlinx Coroutines (`org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4`,
+    `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.6.4`)
+  APK Evidence:
+    `META-INF/kotlinx_coroutines_android.version` (`1.6.4`),
+    `META-INF/kotlinx_coroutines_core.version` (`1.6.4`),
+    `META-INF/services/kotlinx.coroutines.*`, `DebugProbesKt.bin`, and
+    `kotlinx.coroutines.*` classes defined in `classes.dex`.
+  Upstream License & NOTICE Status (`Kotlin/kotlinx.coroutines` tag `1.6.4`):
+    Licensed under `Apache-2.0` (`LICENSE.txt`; full text provided in the
+    accompanying Godot third-party license texts). Although the published Maven
+    Central `1.6.4` JARs do not embed `META-INF/NOTICE`, the upstream repository
+    tag `1.6.4` provides an official Apache-2.0 Section 4(d) NOTICE file at
+    `license/NOTICE.txt`, reproduced verbatim in Section 8 below.
+  Attribution Summary (maintainer-authored, from upstream POM & NOTICE):
+    JetBrains s.r.o. and respective authors and developers.
+
+3.3 JetBrains Java Annotations (`org.jetbrains:annotations`)
+  APK Evidence:
+    `org.jetbrains.annotations.*` and `org.intellij.lang.annotations.*` defined in
+    `classes.dex` (no `.version` file in APK; resolved version not asserted beyond
+    APK metadata).
+  Upstream License & NOTICE Status (`JetBrains/java-annotations`):
+    Licensed under `Apache-2.0` (`LICENSE.txt`; full text provided in the
+    accompanying Godot third-party license texts). Neither the upstream repository
+    root nor the published Maven JARs provide a separate `NOTICE` file.
+  Attribution Summary (maintainer-authored, from upstream POM & repository metadata):
+    JetBrains s.r.o.
+
+4. Transitive Java Utility & Annotation Classes Identified in `classes.dex`
+---------------------------------------------------------------------------
+(No `.version` files in APK; versions not determinable from APK metadata alone.)
+
+- Guava ListenableFuture (`com.google.guava:listenablefuture`,
+  `com.google.common.util.concurrent.ListenableFuture`):
+  Attribution Summary (maintainer-authored): The Guava Authors / Google LLC.
+  License: Apache License, Version 2.0 (`Apache-2.0`).
+- JSpecify Annotations (`org.jspecify:jspecify`, `org.jspecify.annotations.*`):
+  Attribution Summary (maintainer-authored): The JSpecify Authors.
+  License: Apache License, Version 2.0 (`Apache-2.0`).
+
+Full Text: Provided in the accompanying Godot third-party license texts
+           (`Apache-2.0`).
+
+5. Verbatim Upstream License Text — LLVM Exceptions to the Apache 2.0 License
+-----------------------------------------------------------------------------
+Source verified: `llvm/llvm-project` tag `llvmorg-21.1.0`, `libcxx/LICENSE.TXT`
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 ("Combined Software") and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+
+6. Verbatim Upstream License Text — ThreeTenBP BSD 3-Clause License
+   (Kotlin `kotlin.time.Instant` / `libraries/stdlib/src/kotlin/time/Instant.kt`)
+---------------------------------------------------------------------------------
+Source verified: `JetBrains/kotlin` tag `v2.1.21`, `license/third_party/threetenbp_license.txt`
+
+Copyright (c) 2007-present, Stephen Colebourne & Michael Nascimento Santos.
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of JSR-310 nor the names of its contributors
+  may be used to endorse or promote products derived from this software
+  without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+7. Verbatim Upstream License Text — Boost Software License 1.0
+   (Kotlin `kotlin.math` / `libraries/stdlib/jvm/src/kotlin/util/MathJVM.kt`)
+-----------------------------------------------------------------------------
+Source verified: `JetBrains/kotlin` tag `v2.1.21`, `license/third_party/boost_LICENSE.txt`
+
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+8. Verbatim Upstream Apache-2.0 Section 4(d) NOTICE — kotlinx.coroutines (1.6.4)
+--------------------------------------------------------------------------------
+Source verified: `Kotlin/kotlinx.coroutines` tag `1.6.4`, `license/NOTICE.txt`
+
+=========================================================================
+==  NOTICE file corresponding to the section 4 d of                    ==
+==  the Apache License, Version 2.0,                                   ==
+==  in this case for the kotlinx.coroutines library.                   ==
+=========================================================================
+
+kotlinx.coroutines library.
+Copyright 2016-2021 JetBrains s.r.o and respective authors and developers
