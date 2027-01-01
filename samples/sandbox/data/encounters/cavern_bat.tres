@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="EncounterResource" format=3]
+
+[ext_resource type="AudioStream" path="res://samples/sandbox/assets/audio/bgm_battle.ogg" id="1_clkpb"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_resource.gd" id="2_oysqg"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/enemies/cavern_bat.tres" id="3_fp3pe"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/action_call_resource.gd" id="4_5i7s7"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/encounter_resource.gd" id="5_yiigh"]
+
+[resource]
+script = ExtResource("5_yiigh")
+id = "base:cavern_bat"
+enemies = Array[ExtResource("2_oysqg")]([ExtResource("3_fp3pe")])
+bgm_id = &"battle"
+bgm_stream = ExtResource("1_clkpb")

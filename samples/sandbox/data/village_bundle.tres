@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="ContentBundleResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/character_resource.gd" id="1_s3g1d"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/characters/traveler.tres" id="2_eghb7"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/declarative_dialogue_resource.gd" id="3_evg3x"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/dialogues/guide_talk.tres" id="4_e8ggt"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/encounter_resource.gd" id="5_yj4ks"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/item_resource.gd" id="6_yurke"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/items/herb.tres" id="7_fl676"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/map_entry_resource.gd" id="8_khf04"]
+[ext_resource type="PackedScene" path="res://samples/sandbox/rooms/village.tscn" id="9_bfjbl"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/quest_resource.gd" id="10_y74mt"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/quests/cavern_survey.tres" id="11_2fbvb"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/content_bundle_resource.gd" id="12_kys7a"]
+
+[sub_resource type="Resource" id="Resource_5dpof"]
+script = ExtResource("8_khf04")
+map_id = "base:village"
+display_name = "雾灯村"
+scene = ExtResource("9_bfjbl")
+
+[resource]
+script = ExtResource("12_kys7a")
+items = Array[ExtResource("6_yurke")]([ExtResource("7_fl676")])
+characters = Array[ExtResource("1_s3g1d")]([ExtResource("2_eghb7")])
+quests = Array[ExtResource("10_y74mt")]([ExtResource("11_2fbvb")])
+dialogues = Array[ExtResource("3_evg3x")]([ExtResource("4_e8ggt")])
+maps = Array[ExtResource("8_khf04")]([SubResource("Resource_5dpof")])

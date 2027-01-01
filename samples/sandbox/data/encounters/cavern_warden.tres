@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="EncounterResource" format=3]
+
+[ext_resource type="AudioStream" path="res://samples/sandbox/assets/audio/bgm_battle.ogg" id="1_xnfp2"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_resource.gd" id="2_t40ah"]
+[ext_resource type="Resource" path="res://samples/sandbox/data/enemies/stone_warden.tres" id="3_ecd0b"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/action_call_resource.gd" id="4_2tsli"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/encounter_resource.gd" id="5_mggh8"]
+
+[sub_resource type="Resource" id="Resource_08aag"]
+script = ExtResource("4_2tsli")
+flag_id = "cleared:base:cavern_warden"
+
+[resource]
+script = ExtResource("5_mggh8")
+id = "base:cavern_warden"
+battle_mode_id = &"duel"
+enemies = Array[ExtResource("2_t40ah")]([ExtResource("3_ecd0b")])
+reward_actions = Array[ExtResource("4_2tsli")]([SubResource("Resource_08aag")])
+bgm_id = &"battle"
+bgm_stream = ExtResource("1_xnfp2")

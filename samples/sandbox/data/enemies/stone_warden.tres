@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="EnemyResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_act_resource.gd" id="1_mgqgp"]
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/enemy_resource.gd" id="2_nu7rb"]
+
+[sub_resource type="Resource" id="Resource_qpywg"]
+script = ExtResource("1_mgqgp")
+id = "salute"
+label = "致敬守卫"
+response = "石像守卫微微颔首。"
+
+[resource]
+script = ExtResource("2_nu7rb")
+id = "stone_warden"
+display_name = "石像守卫"
+max_hp = 18
+atk = 5
+def = 1
+exp_reward = 18
+gold_reward = 15
+acts = Array[ExtResource("1_mgqgp")]([SubResource("Resource_qpywg")])
+dialogue_lines = PackedStringArray("止步，试炼者。")

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CharacterResource" format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/authoring/public/character_resource.gd" id="1_b20ke"]
+
+[resource]
+script = ExtResource("1_b20ke")
+id = "base:hero"
+display_name = "旅人"
+max_hp = 24
+initial_hp = 24
+atk = 7
+def = 2
+tags = PackedStringArray()
