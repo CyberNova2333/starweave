@@ -127,6 +127,13 @@ func list_actions() -> PackedStringArray:
 	return PackedStringArray(names)
 
 
+## 纯只读返回指定已注册动作的参数 Schema 深拷贝（未注册返回空字典，配合 has_action() 区分无参数动作与未注册动作）。
+func get_action_schema(action_name: String) -> Dictionary:
+	if not _actions.has(action_name):
+		return {}
+	return ((_actions[action_name] as Dictionary)["schema"] as Dictionary).duplicate(true)
+
+
 func validate_call(action_name: String, raw_params: Dictionary) -> Dictionary:
 	if not _actions.has(action_name):
 		return {"ok": false, "error": ERR_DOES_NOT_EXIST, "params": {}}
