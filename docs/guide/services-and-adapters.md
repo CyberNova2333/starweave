@@ -45,6 +45,8 @@ L2 服务（`addons/starweave/engine/services/`）直接使用 Godot 原生 `Nod
 
 ---
 
+<a id="dual-plugin-setup"></a>
+
 ## 3. 单一 `EngineHost` 双插件组合装配完整示例
 
 下面的脚本为**权威完整可运行启动示例**：无论你的工程未安装第三方插件、仅安装其中一款、还是同时安装并启用两款真实插件，均可直接解析运行——同一个 `EngineHost` 一次性锁定全部候选清单，不重复调用 `host.start()`，也不在顶层无条件 `preload()` 第三方 `.dialogue` 资源：
@@ -245,7 +247,7 @@ do set_flag("gate_open", true)
 => END
 ```
 
-- **进阶条件示例（组合任务阶段查询）**：若已在基础内容或玩家数据包中定义并由 `QuestRunner` 推进 `base:gate` 任务，可在同一选项条件中叠加任务阶段判断（需先完成前置任务定义，详见[领域状态、剧本、玩家包与存档](domain-and-saves.md#2-动作白名单条件求值与任务状态机)）：
+- **进阶条件示例（组合任务阶段查询）**：若已在基础内容或玩家数据包中定义并由 `QuestRunner` 推进 `base:gate` 任务，可在同一选项条件中叠加任务阶段判断（需先完成前置任务定义，详见[领域状态、剧本、玩家包与存档](domain-and-saves.md#action-quest-engine)）：
 
 ```text
 - 支付 10 金币 [if has_item("base:gold", 10) and is_quest_stage("base:gate", "permitted") /] => granted
