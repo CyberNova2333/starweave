@@ -34,6 +34,20 @@ __pycache__/
 .pytest_cache/
 .venv/
 
+# Standalone VitePress docs site (isolated under docs-site/)
+docs-site/node_modules/
+docs-site/.vitepress/dist/
+docs-site/.vitepress/cache/
+
+# Standalone Rust / GDExtension interop sample (isolated under samples/rust_extensions/)
+samples/rust_extensions/target/
+*.so
+*.dll
+*.dylib
+
+# Local candidate release packages (repo-root dist/ only)
+/dist/
+
 # Secrets & local OS clutter
 .env
 .env.*
