@@ -169,3 +169,23 @@ flowchart LR
 ## 五、产品指南与构建边界
 
 [产品指南](../guide/index.md)直接来自 `docs/guide/`。独立的 [VitePress 站点](../../docs-site/README.md)读取该目录，在构建时把指向仓库其他目录的链接转到源文件。共享主题、字体和前端依赖留在 `docs-site/`，Godot 通过 `.gdignore` 跳过整个目录。引擎、沙盒与三层门禁不要求 Node.js 或 pnpm。中央站只接收独立构建的静态快照，发布与治理边界见 [ADR-0018](../adr/ADR-0018-step5e-bilingual-docs-site-and-central-snapshot.md)。
+
+## 六、品牌母版与网页预览交付
+
+项目品牌母版放在根目录 `brand/`（带 `.gdignore`），README 和 `docs-site/public/` 只使用它的展示副本与派生图标。品牌展示不改 `addons/starweave/`、沙盒源码、原生 `project.godot` 图标配置或冻结发行原件，也不向 `meta.json` 添加主页 schema 与前端均不读取的 Logo 字段。
+
+网页预览是 `samples/sandbox/` 的一种独立 Web 导出，不是文档站页面，也不是新的引擎层模块。构建脚本只在系统临时目录按当前源码生成临时插件包并复制沙盒源码，在隔离工程内注入 Web 专用的 ETC2/ASTC 配置、单线程预设、品牌加载图与 CJK 字体子集；导出的可玩文件放入预览站 `game/`，品牌说明与许可材料放在外层静态页面。Web 预览不启用 PWA/service worker，不依赖 COOP/COEP 响应头，也不包含 GDExtension、编辑器目录或 Android 专属模板声明。
+
+```mermaid
+flowchart LR
+    Brand["brand/ 品牌母版"] --> Docs["README 与文档站派生展示"]
+    Brand --> Build["临时 Web 隔离工程"]
+    Src["当前源码临时插件包 + 沙盒复制"] --> Build
+    Font["OFL 字体子集与全文"] --> Build
+    Build --> Out["落地页 + game/ + licenses/ + 哈希清单"]
+    Out --> Local["本地 Chromium 桌面与触控验收"]
+    Local --> Pages["手动双开关控制 Pages 部署"]
+    Pages --> Public["公网哈希与浏览器复核"]
+```
+
+`tools/build_web_preview.py` 与 `tools/verify_web_preview.py` 独立于 `tools/check_all.py`。前者失败时不替换既有有效预览目录；后者发现缺字、隔离残留、哈希不符、页面/控制台错误或试玩流程失败时阻止部署。Pages 写权限只在一个固定文件、固定 Job 的手动双开关条件下开放，详见 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)。
