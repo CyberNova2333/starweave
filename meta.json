@@ -4,8 +4,8 @@
   "slug": "starweave",
   "name": "Starweave · 星织",
   "title": {
-    "zh": "Starweave · 星织 — 面向 Godot 4.8 的模块化 RPG 引擎底座",
-    "en": "Starweave — A Modular RPG Framework for Godot 4.8"
+	"zh": "Starweave · 星织 — 面向 Godot 4.8 的模块化 RPG 引擎底座",
+	"en": "Starweave — A Modular RPG Framework for Godot 4.8"
   },
   "visibility": "public",
   "status": "active",
@@ -15,52 +15,52 @@
   "license": "AGPL-3.0-only",
   "primaryLanguage": "GDScript",
   "techStack": [
-    "Godot 4.8",
-    "GDScript",
-    "GDExtension",
-    "Rust (planned GDExtension verification)",
+	"Godot 4.8",
+	"GDScript",
+	"GDExtension",
+	"Rust (standalone GDExtension verification)",
     "Python 3"
   ],
   "tags": [
-    "godot",
-    "godot4",
-    "gdscript",
-    "rpg-engine",
-    "godot-addon",
-    "bullet-hell",
-    "undertale",
+	"godot",
+	"godot4",
+	"gdscript",
+	"rpg-engine",
+	"godot-addon",
+	"bullet-hell",
+	"undertale",
     "gdextension"
   ],
   "summary": {
-    "zh": "面向 Godot 4.8 的模块化 RPG 引擎底座。游戏控制主场景，内置模块使用原生机制，首版以 2D 像素探索与弹幕回合战斗为目标。",
-    "en": "A modular RPG framework for Godot 4.8. Games own the main scene and use native Godot services. The first release targets 2D pixel exploration and turn-based combat with real-time bullet patterns."
+	"zh": "面向 Godot 4.8 的模块化 RPG 引擎底座。游戏控制主场景，内置模块使用原生机制，首版以 2D 像素探索与弹幕回合战斗为目标。",
+	"en": "A modular RPG framework for Godot 4.8. Games own the main scene and use native Godot services. The first release targets 2D pixel exploration and turn-based combat with real-time bullet patterns."
   },
   "highlights": {
-    "zh": [
-      "五层设计将角色、剧情和存档与地图表现分开，场景服务直接使用 Godot 节点",
-      "游戏在启动时登记可用实现，按地图选择探索方式，按遭遇选择战斗玩法",
-      "首版计划提供可替换的虚拟触控，在桌面端和至少一种移动端实测同一段玩法",
-      "首版规划用 Godot 制作房间和任务，导出玩家数据包与资源包",
-      "默认采用 GDScript，首版发布前独立验证 Rust 扩展与公开接口的兼容性"
-    ],
-    "en": [
-      "Five layers separate characters, story and saves from map presentation while scene services use Godot nodes directly",
-      "Games register implementations at startup and choose exploration per map and combat per encounter",
-      "Replaceable on-screen controls and gameplay checks on desktop and at least one mobile platform are planned for the first release",
-      "The first release targets Godot authoring and export of rooms and quests as player data and resource packs",
-      "GDScript defaults with a separate Rust extension test planned before the first release"
-    ]
+	"zh": [
+	  "五层设计将角色、剧情和存档与地图表现分开，场景服务直接使用 Godot 节点",
+	  "游戏在启动时登记可用实现，按地图选择探索方式，按遭遇选择战斗玩法",
+	  "内置可替换虚拟触控，已在桌面三端与物理 ARM64 Android 真机实测同一套玩法",
+	  "在 Godot 原生工作台创建玩家房间、检查内容并安全导出目录包或 ZIP",
+      "默认采用 GDScript，已通过独立 Rust / GDExtension 双扩展点混编与纯脚本回退验证"
+	],
+	"en": [
+	  "Five layers separate characters, story and saves from map presentation while scene services use Godot nodes directly",
+	  "Games register implementations at startup and choose exploration per map and combat per encounter",
+	  "Replaceable on-screen controls verified on desktop and physical ARM64 Android hardware with the same playable loop",
+	  "Build player rooms, validate content and safely export folders or ZIP files in the native Godot workbench",
+      "GDScript defaults with accepted standalone dual-extension Rust / GDExtension interop verification"
+	]
   },
   "roadmap": {
-    "stage": "Step 4 已全部验收 · Step 5 L4 集成与创作设计讨论中",
-    "stageEn": "Step 4 accepted · Step 5 L4 integration and authoring in design discussion",
-    "milestone": {
-      "zh": "Step 0 至 Step 4（4A 探索、4B 战斗结算、4C 玩法联调与指南）已全部验收。当前进入 Step 5 设计讨论，规划官方默认装配入口、中性可玩沙盒、内容创作与玩家包导出流程及 VitePress 文档站。",
-      "en": "Steps 0 through 4 (4A exploration, 4B combat settlement, and 4C gameplay flow integration and guide) have all been accepted. Currently in design discussion for Step 5: default drop-in entry, neutral playable sandbox, authoring and player-pack export workflow, and VitePress docs site."
-    }
+	"stage": "阶段 C · 首版 0.1.0 外部正式发布准备与执行方案（待确认；Step 0–5 与首版发布前批 P1–P3 仓库内工程工作均已正式验收）",
+	"stageEn": "Stage C: 0.1.0 external formal release preparation & execution plan (pending authorization; Steps 0–5 and Pre-Release Batches P1–P3 in-repo engineering work formally accepted)",
+	"milestone": {
+	  "zh": "Step 0 至 Step 5 及首版发布前批 P1–P3（含双 Rust 扩展点混编与纯脚本回退、0.1.0 确定性候选插件发布包与图形编辑器闭环、四端原生导出与完整玩法闭环，以及批 P3c 发行身份与离线许可视图定稿、Android 官方模板额外运行时声明补全、三端桌面冒烟、正式 Android Release APK 签名、ARM64 物理真机实测与人工签收及发布准备归档）均已在仓库内正式验收通过。阶段 C 外部正式发布执行方案已完成纠偏与隔离提交演练，正待维护者明确授权实际执行（尚未执行真实提交/打标/推送、GitHub Release 公开、远端指南锚点核验、中央文档站上线或 CI 正式签名接入；Linux 实体手柄与 macOS 实体音频/Apple Silicon 保留为公开已知硬件待验边界）。",
+	  "en": "Steps 0 through 5 and all in-repo Pre-Release Batches P1–P3 (dual Rust / GDExtension interop and pure-GDScript fallback, deterministic 0.1.0 candidate add-on package and GUI editor delivery, four-platform native export and full gameplay loop, and Batch P3c release identity, offline license viewer & Android template runtime notices, desktop smokes, formal Android Release APK signing, physical ARM64 Android 16 verification & hands-on sign-off, and release readiness archiving) have been formally accepted in-repo. The Stage C external formal release execution plan has completed targeted corrections and isolated commit-split rehearsal, awaiting explicit maintainer execution authorization (no real git commit/tag/push, GitHub Release publish, live remote guide anchor check, central docs launch, or CI signing setup executed yet; Linux physical gamepad and macOS physical audio / Apple Silicon remain documented hardware gaps)."
+	}
   },
   "additionalTermsConsent": {
-    "CyberNova": true
+	"CyberNova": true
   },
-  "updatedAt": "2026-12-25"
+  "updatedAt": "2026-12-31"
 }
