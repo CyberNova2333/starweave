@@ -25,7 +25,8 @@
 | Kenney Digital Audio（8-Bit SFX） | `samples/sandbox/assets/audio/sfx_confirm.ogg`、`samples/sandbox/assets/audio/sfx_interact.ogg`、`samples/sandbox/assets/audio/sfx_hit.ogg` | CC0 1.0 Universal | `samples/sandbox/assets/LICENSES/KENNEY_DIGITAL_AUDIO_CC0.txt` | `ASSETS_LICENSES.md` 第四分区（`A-03`） |
 | IBM Plex Sans（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-400.woff2`、`500`、`600`、`700` | SIL OFL 1.1 | `docs-site/.vitepress/theme/fonts/LICENSE-ibm-plex-sans.txt` | `ASSETS_LICENSES.md` 第四分区（`A-04`） |
 | JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2` | SIL OFL 1.1 | `docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt` | `ASSETS_LICENSES.md` 第四分区（`A-05`） |
-| Starweave 极简矢量图标 | `docs-site/public/favicon.svg`、`samples/sandbox/assets/icon.svg` | AGPL-3.0-only（原创标识） | `LICENSE`（适用附加条款第五、八条） | `ASSETS_LICENSES.md` 第四分区（`A-06`） |
+| Starweave 原极简沙盒图标 | `samples/sandbox/assets/icon.svg` | AGPL-3.0-only（原创标识） | `LICENSE`（适用附加条款第五、八条） | `ASSETS_LICENSES.md` 第四分区（`A-06`） |
+| Starweave「双方织星」品牌标识 | `brand/logo.svg`、`brand/logo.png`、`docs-site/public/favicon.svg`、`docs-site/public/brand/logo.png`、`docs-site/public/brand/icon-32.png`、`docs-site/public/brand/icon-180.png` | AGPL-3.0-only（原创标识） | `LICENSE`（适用附加条款第五、八条）及 `brand/README.md` | `ASSETS_LICENSES.md` 第四分区（`A-07`） |
 
 ---
 

@@ -6,7 +6,7 @@ hero:
   text: Modular RPG Framework for Godot 4.8
   tagline: Distributed as a standard Godot 4.8 Standard add-on under addons/starweave/. Your game owns the main scene, transitions and pacing, while built-in modules use native Godot mechanisms—covering 2D pixel exploration, real-time bullet-pattern turn-based combat, optional default UI and pure-data player content packs.
   image:
-    src: /favicon.svg
+    src: /brand/logo.png
     alt: Starweave
   actions:
     - theme: brand

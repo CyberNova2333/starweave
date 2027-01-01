@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Starweave">
+  <polygon points="136,136 376,136 376,376 136,376" fill="none" stroke="#10233F" stroke-width="58" stroke-linejoin="round" stroke-linecap="round"/>
+  <polygon points="136,136 376,136 376,376 136,376" fill="none" stroke="#2563EB" stroke-width="42" stroke-linejoin="round" stroke-linecap="round"/>
+  <polygon points="256,64 448,256 256,448 64,256" fill="none" stroke="#10233F" stroke-width="58" stroke-linejoin="round" stroke-linecap="round"/>
+  <polygon points="256,64 448,256 256,448 64,256" fill="none" stroke="#38BDF8" stroke-width="42" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M292.99 136 L363.01 136" fill="none" stroke="#10233F" stroke-width="58" stroke-linecap="round"/>
+  <path d="M278.99 136 L377.01 136" fill="none" stroke="#2563EB" stroke-width="42" stroke-linecap="round"/>
+  <path d="M376 292.99 L376 363.01" fill="none" stroke="#10233F" stroke-width="58" stroke-linecap="round"/>
+  <path d="M376 278.99 L376 377.01" fill="none" stroke="#2563EB" stroke-width="42" stroke-linecap="round"/>
+  <path d="M219.01 376 L148.99 376" fill="none" stroke="#10233F" stroke-width="58" stroke-linecap="round"/>
+  <path d="M233.01 376 L134.99 376" fill="none" stroke="#2563EB" stroke-width="42" stroke-linecap="round"/>
+  <path d="M136 219.01 L136 148.99" fill="none" stroke="#10233F" stroke-width="58" stroke-linecap="round"/>
+  <path d="M136 233.01 L136 134.99" fill="none" stroke="#2563EB" stroke-width="42" stroke-linecap="round"/>
+  <path d="M256 188 C264 232 280 248 324 256 C280 264 264 280 256 324 C248 280 232 264 188 256 C232 248 248 232 256 188 Z" fill="#38BDF8" stroke="#10233F" stroke-width="7" stroke-linejoin="round"/>
+</svg>
