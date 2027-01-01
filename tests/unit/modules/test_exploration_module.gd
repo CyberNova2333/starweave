@@ -1386,7 +1386,9 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 		fade_detach["err"] = await _runner.enter_map("base:village_b", "", {}, &"", 0.08)
 		fade_detach["done"] = true
 	fade_detach_coro.call()
-	await tree.process_frame
+	# fade_detach_coro 同步推进至淡出 Tween await 挂起点，直接在此阶段摘除容器以避免高负载单帧超过 0.08s 越过旧房退场点
+	assert_true(_runner.is_entering_map() and _transition.is_transitioning(), "切房应处于淡出阶段挂起态")
+	assert_eq(room.get_parent(), _world_container, "淡出中途原房尚未退场")
 	_stage.remove_child(_world_container)
 	for _i in range(120):
 		await tree.process_frame
@@ -1415,20 +1417,24 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 	# 6. 首次无旧房带淡入进房，淡入中途 runner 离树后必须清理已写入的相机边界
 	assert_error_code(_runner.clear_active_map(), OK)
 	assert_false(_camera_svc.has_bounds())
-	var first_fade := {"done": false, "err": OK}
+	var first_fade := {"done": false, "err": OK, "removed": false, "saw_bounds": false}
+	var detach_runner_on_fade_in := func() -> void:
+		if not bool(first_fade["done"]) and _runner.get_parent() == _stage:
+			first_fade["saw_bounds"] = _camera_svc.has_bounds()
+			_stage.remove_child(_runner)
+			first_fade["removed"] = true
+	_world_container.child_entered_tree.connect(func(_node: Node) -> void:
+		detach_runner_on_fade_in.call_deferred()
+	, CONNECT_ONE_SHOT)
 	var first_coro := func() -> void:
 		first_fade["err"] = await _runner.enter_map("base:village", "", {}, &"", 0.08)
 		first_fade["done"] = true
 	first_coro.call()
-	var removed_runner := false
 	for _i in range(120):
 		await tree.process_frame
-		if not removed_runner and _world_container.get_child_count() > 0:
-			_stage.remove_child(_runner)
-			removed_runner = true
 		if bool(first_fade["done"]):
 			break
-	assert_true(removed_runner and bool(first_fade["done"]))
+	assert_true(bool(first_fade["removed"]) and bool(first_fade["saw_bounds"]) and bool(first_fade["done"]))
 	assert_error_code(first_fade["err"] as Error, ERR_UNAVAILABLE)
 	assert_eq(_world_container.get_child_count(), 0)
 	assert_false(_camera_svc.has_bounds(), "首次淡入进房中途 runner 离树后必须清除相机残留边界")
@@ -1460,7 +1466,7 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 		same_mode_abort["err"] = await r2.enter_map("base:village_b", "", {}, &"", 0.08)
 		same_mode_abort["done"] = true
 	abort_coro.call()
-	await tree.process_frame
+	assert_true(r2.is_entering_map() and _transition.is_transitioning() and is_instance_valid(old_v))
 	old_v.free()
 	_stage.remove_child(c2)
 	for _i in range(120):
@@ -1478,20 +1484,24 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 	var detached_old := r2.get_active_room()
 	c2.remove_child(detached_old)
 	_stage.add_child(_transition)
-	var leak_fade := {"done": false, "err": OK}
+	var leak_fade := {"done": false, "err": OK, "killed": false, "saw_bounds": false}
+	var detach_trans_on_fade_in := func() -> void:
+		if not bool(leak_fade["done"]) and _transition.get_parent() == _stage:
+			leak_fade["saw_bounds"] = _camera_svc.has_bounds()
+			_stage.remove_child(_transition)
+			leak_fade["killed"] = true
+	c2.child_entered_tree.connect(func(_node: Node) -> void:
+		detach_trans_on_fade_in.call_deferred()
+	, CONNECT_ONE_SHOT)
 	var leak_coro := func() -> void:
 		leak_fade["err"] = await r2.enter_map("base:village", "", {}, &"", 0.08)
 		leak_fade["done"] = true
 	leak_coro.call()
-	var killed_trans := false
 	for _i in range(120):
 		await tree.process_frame
-		if not killed_trans and c2.get_child_count() > 0:
-			_stage.remove_child(_transition)
-			killed_trans = true
 		if bool(leak_fade["done"]):
 			break
-	assert_true(killed_trans and bool(leak_fade["done"]))
+	assert_true(bool(leak_fade["killed"]) and bool(leak_fade["saw_bounds"]) and bool(leak_fade["done"]))
 	assert_error_code(leak_fade["err"] as Error, ERR_UNAVAILABLE)
 	assert_true(is_instance_valid(detached_old))
 	assert_false(_camera_svc.has_bounds(), "游离旧房切新房淡入失败后不得残留失败新房的相机边界")
