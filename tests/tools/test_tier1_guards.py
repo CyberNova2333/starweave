@@ -1639,6 +1639,436 @@ const _PAREN_CLS = preload(_PAREN_P)
             f8_ext = [f for f in run_arch_contract_checks(root, ctx8.rel_files, ctx=ctx8) if f.path.endswith("r10_ext_loader.gd")]
             self.assertEqual(f8_ext, [], f8_ext)
 
+    def test_l4_runtime_public_entry_allowed_for_samples_while_blocking_internals_and_reverse_deps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 构造最小真实 L0/L1/L3/L4 运行时公开入口、内部私有文件与编辑器文件
+            _write_text(
+                root,
+                "addons/starweave/engine/kernel/engine_host.gd",
+                FIRST_PARTY_HEADER + "class_name EngineHost\nextends Node\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/world_state/public/world_state.gd",
+                FIRST_PARTY_HEADER + "class_name WorldState\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/world_state/internal/world_secret.gd",
+                FIRST_PARTY_HEADER + "class_name WorldSecret\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/runtime/runtime_boot_config.gd",
+                FIRST_PARTY_HEADER + "class_name RuntimeBootConfig\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/runtime/game_runtime.gd",
+                FIRST_PARTY_HEADER
+                + "class_name GameRuntime\nextends Node\nvar host: EngineHost\nvar world: WorldState\n"
+                + "func boot(_cfg: RuntimeBootConfig = null) -> Error:\n\treturn OK\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/runtime/game_runtime.tscn",
+                '[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="res://addons/starweave/runtime/game_runtime.gd" id="1"]\n[node name="GameRuntime" type="Node"]\nscript = ExtResource("1")\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/runtime/internal/runtime_private.gd",
+                FIRST_PARTY_HEADER + "class_name RuntimePrivate\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/plugin.gd",
+                FIRST_PARTY_HEADER + "class_name AddonEditorEntry\nextends EditorPlugin\nvar runtime_ref: GameRuntime\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/editor/dock_internal.gd",
+                FIRST_PARTY_HEADER + "class_name EditorDockInternal\nextends Control\n",
+            )
+            _write_text(
+                root,
+                "addons/phantom_camera/scripts/pcam.gd",
+                "class_name VendorPcam\nextends Node2D\n",
+            )
+
+            # 正例：samples/sandbox/main.gd 以显式 res://、相对 preload/load 及全局类名接入全部三项已批准 L4 运行时公开入口
+            _write_text(
+                root,
+                "samples/sandbox/main.gd",
+                FIRST_PARTY_HEADER
+                + 'extends Node2D\n'
+                + 'const Bootstrap = preload("res://addons/starweave/runtime/game_runtime.tscn")\n'
+                + 'const RelBootstrap = preload("../../addons/starweave/runtime/game_runtime.tscn")\n'
+                + 'const RuntimeScript = preload("res://addons/starweave/runtime/game_runtime.gd")\n'
+                + 'var runtime: GameRuntime\n'
+                + 'func _ready() -> void:\n'
+                + '\tvar _dyn = load("res://addons/starweave/runtime/runtime_boot_config.gd")\n'
+                + '\truntime = Bootstrap.instantiate()\n'
+                + '\tadd_child(runtime)\n'
+                + '\tvar cfg := RuntimeBootConfig.new()\n'
+                + '\truntime.boot(cfg)\n',
+            )
+
+            # 反例：覆盖未放宽的 7 类边界
+            negative_cases = {
+                # 1. samples 不得访问 runtime 非公开内部实现（路径、目录前缀或全局类名）
+                "samples/sandbox/bad_runtime_private_cls.gd": "extends Node\nvar p: RuntimePrivate\n",
+                "samples/sandbox/bad_runtime_private_path.gd": 'extends Node\nconst P = preload("res://addons/starweave/runtime/internal/runtime_private.gd")\n',
+                "samples/sandbox/bad_runtime_dir_probe.gd": 'extends Node\nconst DIR := "res://addons/starweave/runtime/"\n',
+                # 2. samples 不得访问 L4_EDITOR（插件入口或编辑器内部脚本）
+                "samples/sandbox/bad_editor_plugin.gd": 'extends Node\nconst E = preload("res://addons/starweave/plugin.gd")\nvar e: AddonEditorEntry\n',
+                "samples/sandbox/bad_editor_dock.gd": "extends Node\nvar d: EditorDockInternal\n",
+                # 3. samples 不得直接访问第三方插件或下层 internal
+                "samples/sandbox/bad_third_party.gd": "extends Node\nvar v: VendorPcam\n",
+                "samples/sandbox/bad_core_internal.gd": "extends Node\nvar s: WorldSecret\n",
+                # 4. L4_EDITOR 不得访问 runtime 非公开内部实现
+                "addons/starweave/editor/bad_runtime_internal.gd": "extends Node\nvar p: RuntimePrivate\n",
+                # 5. L4_RUNTIME 不得反向/横向依赖 L4_EDITOR、L4_SAMPLES、第三方插件或下层 internal
+                "addons/starweave/runtime/bad_dep_editor.gd": "extends Node\nvar d: EditorDockInternal\n",
+                "addons/starweave/runtime/bad_dep_sample.gd": 'extends Node\nconst S = preload("res://samples/sandbox/main.gd")\n',
+                "addons/starweave/runtime/bad_dep_vendor.gd": "extends Node\nvar v: VendorPcam\n",
+                "addons/starweave/runtime/bad_dep_internal.gd": "extends Node\nvar s: WorldSecret\n",
+                # 6. L0–L3 底层均不得反向依赖 L4 运行时公开入口（无论全局类名或路径）
+                "addons/starweave/engine/core/world_state/bad_rev_l1.gd": "extends RefCounted\nvar cfg: RuntimeBootConfig\n",
+                "addons/starweave/engine/services/camera/bad_rev_l2.gd": "extends Node\nvar rt: GameRuntime\n",
+                "addons/starweave/engine/modules/exploration/bad_rev_l3.gd": 'extends Node\nconst S = preload("res://addons/starweave/runtime/game_runtime.tscn")\n',
+            }
+            for rel_path, code in negative_cases.items():
+                _write_text(root, rel_path, FIRST_PARTY_HEADER + code)
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            arch1_paths = {f.path for f in findings if f.rule_id == "ARCH-001"}
+
+            # 全部正例零告警
+            for clean_path in (
+                "samples/sandbox/main.gd",
+                "addons/starweave/plugin.gd",
+                "addons/starweave/runtime/game_runtime.gd",
+                "addons/starweave/runtime/runtime_boot_config.gd",
+            ):
+                self.assertEqual(
+                    [f for f in findings if f.path == clean_path],
+                    [],
+                    f"合法入口不应触发任何架构告警：{clean_path} -> {[f for f in findings if f.path == clean_path]}",
+                )
+
+            # 全部反例均被 ARCH-001 精确拦截
+            self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
+    def test_l4_addon_legal_paths_allow_samples_readonly_while_blocking_editor_and_dir_probe(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for legal_name in (
+                "LICENSE",
+                "LICENSE-ADDITIONAL_TERMS-zh-CN.md",
+                "LICENSE-ADDITIONAL_TERMS-en.md",
+                "ASSETS_LICENSES.md",
+                "THIRD_PARTY_NOTICES.md",
+            ):
+                _write_text(root, legal_name, "legal placeholder\n")
+            _write_text(
+                root,
+                "addons/starweave/plugin.gd",
+                FIRST_PARTY_HEADER + "extends EditorPlugin\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/editor/dock.gd",
+                FIRST_PARTY_HEADER + "extends Control\n",
+            )
+            _write_text(
+                root,
+                "samples/sandbox/read_legal.gd",
+                FIRST_PARTY_HEADER
+                + "extends RefCounted\n"
+                + 'const P1 := "res://addons/starweave/LICENSE"\n'
+                + 'const P2 := "res://addons/starweave/LICENSE-ADDITIONAL_TERMS-zh-CN.md"\n'
+                + 'const P3 := "res://addons/starweave/LICENSE-ADDITIONAL_TERMS-en.md"\n'
+                + 'const P4 := "res://addons/starweave/ASSETS_LICENSES.md"\n'
+                + 'const P5 := "res://addons/starweave/THIRD_PARTY_NOTICES.md"\n',
+            )
+            negative_cases = {
+                "samples/sandbox/bad_dir_probe.gd": 'extends RefCounted\nconst D := "res://addons/starweave/"\n',
+                "samples/sandbox/bad_plugin_ref.gd": 'extends RefCounted\nconst P := "res://addons/starweave/plugin.gd"\n',
+                "samples/sandbox/bad_editor_ref.gd": 'extends RefCounted\nconst E := "res://addons/starweave/editor/dock.gd"\n',
+                "addons/starweave/engine/core/world_state/bad_l1_legal_ref.gd": 'extends RefCounted\nconst L := "res://addons/starweave/LICENSE"\n',
+            }
+            for rel_path, code in negative_cases.items():
+                _write_text(root, rel_path, FIRST_PARTY_HEADER + code)
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            arch1_paths = {f.path for f in findings if f.rule_id == "ARCH-001"}
+            self.assertEqual([f for f in findings if f.path == "samples/sandbox/read_legal.gd"], [], findings)
+            self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
+            # 反例：若根目录缺少对应真值法务文件，ARCH-004 仍须阻断悬空引用
+            (root / "LICENSE").unlink()
+            ctx2 = build_scan_context(root)
+            findings2 = run_arch_contract_checks(root, ctx2.rel_files, ctx=ctx2)
+            arch4_for_reader = [f for f in findings2 if f.rule_id == "ARCH-004" and f.path == "samples/sandbox/read_legal.gd"]
+            self.assertEqual(len(arch4_for_reader), 1, findings2)
+
+    def test_l4_authoring_public_boundary_allows_samples_and_editor_while_blocking_internals_and_reverse_deps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/core/world_state/public/world_state.gd",
+                FIRST_PARTY_HEADER + "class_name WorldState\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/world_state/internal/secret.gd",
+                FIRST_PARTY_HEADER + "class_name CoreSecret\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/authoring/public/item_resource.gd",
+                FIRST_PARTY_HEADER + "class_name ItemResource\nextends Resource\nvar world_ref: WorldState\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/authoring/internal/authoring_private.gd",
+                FIRST_PARTY_HEADER + "class_name AuthoringPrivate\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/authoring/root_private.gd",
+                FIRST_PARTY_HEADER + "class_name AuthoringRootPrivate\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/editor/dock_internal.gd",
+                FIRST_PARTY_HEADER + "class_name EditorDockInternal\nextends Control\nvar item_ref: ItemResource\n",
+            )
+            _write_text(
+                root,
+                "addons/phantom_camera/scripts/pcam.gd",
+                "class_name VendorPcam\nextends Node2D\n",
+            )
+            _write_text(
+                root,
+                "samples/sandbox/use_authoring.gd",
+                FIRST_PARTY_HEADER
+                + 'extends Node\n'
+                + 'const ItemScript = preload("res://addons/starweave/authoring/public/item_resource.gd")\n'
+                + 'var item: ItemResource\n',
+            )
+
+            negative_cases = {
+                "samples/sandbox/bad_auth_internal_cls.gd": "extends Node\nvar p: AuthoringPrivate\n",
+                "samples/sandbox/bad_auth_internal_path.gd": 'extends Node\nconst P = preload("res://addons/starweave/authoring/internal/authoring_private.gd")\n',
+                "samples/sandbox/bad_auth_root_private.gd": "extends Node\nvar r: AuthoringRootPrivate\n",
+                "samples/sandbox/bad_auth_dir_probe.gd": 'extends Node\nconst D := "res://addons/starweave/authoring/public/"\n',
+                "addons/starweave/editor/bad_auth_internal.gd": "extends Node\nvar p: AuthoringPrivate\n",
+                "addons/starweave/runtime/bad_dep_authoring_cls.gd": "extends Node\nvar i: ItemResource\n",
+                "addons/starweave/runtime/bad_dep_authoring_path.gd": 'extends Node\nconst I = preload("res://addons/starweave/authoring/public/item_resource.gd")\n',
+                "addons/starweave/authoring/public/bad_dep_editor.gd": "extends Resource\nvar d: EditorDockInternal\n",
+                "addons/starweave/authoring/public/bad_dep_samples.gd": 'extends Resource\nconst S = preload("res://samples/sandbox/use_authoring.gd")\n',
+                "addons/starweave/authoring/public/bad_dep_vendor.gd": "extends Resource\nvar v: VendorPcam\n",
+                "addons/starweave/authoring/public/bad_dep_core_internal.gd": "extends Resource\nvar s: CoreSecret\n",
+                "addons/starweave/engine/core/world_state/bad_rev_l1.gd": "extends RefCounted\nvar i: ItemResource\n",
+                "addons/starweave/engine/modules/exploration/bad_rev_l3.gd": 'extends Node\nconst I = preload("res://addons/starweave/authoring/public/item_resource.gd")\n',
+            }
+            for rel_path, code in negative_cases.items():
+                _write_text(root, rel_path, FIRST_PARTY_HEADER + code)
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            arch1_paths = {f.path for f in findings if f.rule_id == "ARCH-001"}
+            for clean_path in (
+                "samples/sandbox/use_authoring.gd",
+                "addons/starweave/editor/dock_internal.gd",
+                "addons/starweave/authoring/public/item_resource.gd",
+            ):
+                self.assertEqual([f for f in findings if f.path == clean_path], [], findings)
+            self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
+    def test_l4_ui_public_boundary_allows_samples_and_blocks_private_and_reverse_deps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/services/dialogue/public/dialogue_service.gd",
+                FIRST_PARTY_HEADER + "class_name DialogueService\nextends Node\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/world_state/internal/secret.gd",
+                FIRST_PARTY_HEADER + "class_name CoreSecret\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/ui/public/default_dialogue_box.gd",
+                FIRST_PARTY_HEADER + "class_name DefaultDialogueBox\nextends CanvasLayer\nvar svc: DialogueService\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/ui/public/default_dialogue_box.tscn",
+                '[gd_scene format=3]\n[ext_resource type="Script" path="res://addons/starweave/ui/public/default_dialogue_box.gd" id="1"]\n',
+            )
+            _write_text(
+                root,
+                "addons/starweave/ui/internal/ui_private.gd",
+                FIRST_PARTY_HEADER + "class_name UiPrivateHelper\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/ui/root_private.gd",
+                FIRST_PARTY_HEADER + "class_name UiRootPrivate\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/editor/dock_internal.gd",
+                FIRST_PARTY_HEADER + "class_name EditorDockInternal\nextends Control\nvar box: DefaultDialogueBox\n",
+            )
+            _write_text(
+                root,
+                "addons/phantom_camera/scripts/pcam.gd",
+                "class_name VendorPcam\nextends Node2D\n",
+            )
+            _write_text(
+                root,
+                "samples/sandbox/use_ui.gd",
+                FIRST_PARTY_HEADER
+                + "extends Node\n"
+                + 'const BoxScene = preload("res://addons/starweave/ui/public/default_dialogue_box.tscn")\n'
+                + "var box: DefaultDialogueBox\n",
+            )
+
+            negative_cases = {
+                "samples/sandbox/bad_ui_internal_cls.gd": "extends Node\nvar p: UiPrivateHelper\n",
+                "samples/sandbox/bad_ui_internal_path.gd": 'extends Node\nconst P = preload("res://addons/starweave/ui/internal/ui_private.gd")\n',
+                "samples/sandbox/bad_ui_root_private.gd": "extends Node\nvar r: UiRootPrivate\n",
+                "samples/sandbox/bad_ui_dir_probe.gd": 'extends Node\nconst D := "res://addons/starweave/ui/public/"\n',
+                "addons/starweave/editor/bad_ui_internal.gd": "extends Node\nvar p: UiPrivateHelper\n",
+                "addons/starweave/runtime/bad_dep_ui_cls.gd": "extends Node\nvar b: DefaultDialogueBox\n",
+                "addons/starweave/runtime/bad_dep_ui_path.gd": 'extends Node\nconst B = preload("res://addons/starweave/ui/public/default_dialogue_box.tscn")\n',
+                "addons/starweave/authoring/public/bad_dep_ui_cls.gd": "extends Resource\nvar b: DefaultDialogueBox\n",
+                "addons/starweave/ui/public/bad_dep_editor.gd": "extends CanvasLayer\nvar d: EditorDockInternal\n",
+                "addons/starweave/ui/public/bad_dep_samples.gd": 'extends CanvasLayer\nconst S = preload("res://samples/sandbox/use_ui.gd")\n',
+                "addons/starweave/ui/public/bad_dep_vendor.gd": "extends CanvasLayer\nvar v: VendorPcam\n",
+                "addons/starweave/ui/public/bad_dep_core_internal.gd": "extends CanvasLayer\nvar s: CoreSecret\n",
+                "addons/starweave/engine/services/dialogue/bad_rev_l2.gd": "extends Node\nvar b: DefaultDialogueBox\n",
+                "addons/starweave/engine/modules/combat/bad_rev_l3.gd": 'extends Node\nconst B = preload("res://addons/starweave/ui/public/default_dialogue_box.gd")\n',
+            }
+            for rel_path, code in negative_cases.items():
+                _write_text(root, rel_path, FIRST_PARTY_HEADER + code)
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            arch1_paths = {f.path for f in findings if f.rule_id == "ARCH-001"}
+            for clean_path in (
+                "samples/sandbox/use_ui.gd",
+                "addons/starweave/editor/dock_internal.gd",
+                "addons/starweave/ui/public/default_dialogue_box.gd",
+            ):
+                self.assertEqual([f for f in findings if f.path == clean_path], [], findings)
+            self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
+    def test_l4_packs_public_boundary_allows_samples_editor_and_blocks_private_and_reverse_deps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_text(
+                root,
+                "addons/starweave/engine/core/content/public/content_registry.gd",
+                FIRST_PARTY_HEADER + "class_name ContentRegistry\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/engine/core/content/internal/pack_source.gd",
+                FIRST_PARTY_HEADER + "class_name PackSourceSecret\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/authoring/public/room_settings.gd",
+                FIRST_PARTY_HEADER + "class_name RoomSettings\nextends Node2D\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/authoring/internal/trigger_priv.gd",
+                FIRST_PARTY_HEADER + "class_name AuthPriv\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/ui/public/default_dialogue_box.gd",
+                FIRST_PARTY_HEADER + "class_name DefaultDialogueBox\nextends CanvasLayer\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/packs/public/data_room_builder.gd",
+                FIRST_PARTY_HEADER
+                + "class_name DataRoomBuilder\nextends RefCounted\n"
+                + "var reg: ContentRegistry\nvar rs: RoomSettings\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/packs/internal/room_schema.gd",
+                FIRST_PARTY_HEADER + "class_name PackSchemaInternal\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/packs/root_private.gd",
+                FIRST_PARTY_HEADER + "class_name PackRootPrivate\nextends RefCounted\n",
+            )
+            _write_text(
+                root,
+                "addons/starweave/editor/pack_dock.gd",
+                FIRST_PARTY_HEADER + "class_name EditorPackDock\nextends Control\nvar b: DataRoomBuilder\n",
+            )
+            _write_text(
+                root,
+                "addons/phantom_camera/scripts/pcam.gd",
+                "class_name VendorPcam\nextends Node2D\n",
+            )
+            _write_text(
+                root,
+                "samples/sandbox/use_packs.gd",
+                FIRST_PARTY_HEADER
+                + "extends Node\n"
+                + 'const Builder = preload("res://addons/starweave/packs/public/data_room_builder.gd")\n'
+                + "var b: DataRoomBuilder\n",
+            )
+
+            negative_cases = {
+                "samples/sandbox/bad_pack_internal_cls.gd": "extends Node\nvar s: PackSchemaInternal\n",
+                "samples/sandbox/bad_pack_internal_path.gd": 'extends Node\nconst S = preload("res://addons/starweave/packs/internal/room_schema.gd")\n',
+                "samples/sandbox/bad_pack_root_private.gd": "extends Node\nvar r: PackRootPrivate\n",
+                "samples/sandbox/bad_pack_dir_probe.gd": 'extends Node\nconst D := "res://addons/starweave/packs/public/"\n',
+                "addons/starweave/editor/bad_pack_internal.gd": "extends Control\nvar s: PackSchemaInternal\n",
+                "addons/starweave/runtime/bad_dep_packs.gd": "extends Node\nvar b: DataRoomBuilder\n",
+                "addons/starweave/authoring/public/bad_dep_packs.gd": "extends Resource\nvar b: DataRoomBuilder\n",
+                "addons/starweave/ui/public/bad_dep_packs.gd": "extends CanvasLayer\nvar b: DataRoomBuilder\n",
+                "addons/starweave/packs/public/bad_dep_ui.gd": "extends RefCounted\nvar u: DefaultDialogueBox\n",
+                "addons/starweave/packs/public/bad_dep_editor.gd": "extends RefCounted\nvar e: EditorPackDock\n",
+                "addons/starweave/packs/public/bad_dep_samples.gd": 'extends RefCounted\nconst S = preload("res://samples/sandbox/use_packs.gd")\n',
+                "addons/starweave/packs/public/bad_dep_vendor.gd": "extends RefCounted\nvar v: VendorPcam\n",
+                "addons/starweave/packs/public/bad_dep_core_internal.gd": "extends RefCounted\nvar p: PackSourceSecret\n",
+                "addons/starweave/packs/public/bad_dep_auth_internal.gd": "extends RefCounted\nvar a: AuthPriv\n",
+                "addons/starweave/engine/core/content/bad_rev_l1.gd": "extends RefCounted\nvar b: DataRoomBuilder\n",
+                "addons/starweave/engine/modules/exploration/bad_rev_l3.gd": 'extends Node\nconst B = preload("res://addons/starweave/packs/public/data_room_builder.gd")\n',
+            }
+            for rel_path, code in negative_cases.items():
+                _write_text(root, rel_path, FIRST_PARTY_HEADER + code)
+
+            ctx = build_scan_context(root)
+            findings = run_arch_contract_checks(root, ctx.rel_files, ctx=ctx)
+            arch1_paths = {f.path for f in findings if f.rule_id == "ARCH-001"}
+            for clean_path in (
+                "samples/sandbox/use_packs.gd",
+                "addons/starweave/editor/pack_dock.gd",
+                "addons/starweave/packs/public/data_room_builder.gd",
+            ):
+                self.assertEqual([f for f in findings if f.path == clean_path], [], findings)
+            self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
 
 class TestAntipatternRules(unittest.TestCase):
     def test_all_eight_antipatterns_plus_paren_wrap_stringname_and_scinot(self) -> None:
