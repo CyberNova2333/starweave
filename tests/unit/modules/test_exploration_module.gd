@@ -1386,7 +1386,9 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 		fade_detach["err"] = await _runner.enter_map("base:village_b", "", {}, &"", 0.08)
 		fade_detach["done"] = true
 	fade_detach_coro.call()
-	await tree.process_frame
+	# fade_detach_coro 同步推进至淡出 Tween await 挂起点，直接在此阶段摘除容器以避免高负载单帧超过 0.08s 越过旧房退场点
+	assert_true(_runner.is_entering_map() and _transition.is_transitioning(), "切房应处于淡出阶段挂起态")
+	assert_eq(room.get_parent(), _world_container, "淡出中途原房尚未退场")
 	_stage.remove_child(_world_container)
 	for _i in range(120):
 		await tree.process_frame
@@ -1415,20 +1417,24 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 	# 6. 首次无旧房带淡入进房，淡入中途 runner 离树后必须清理已写入的相机边界
 	assert_error_code(_runner.clear_active_map(), OK)
 	assert_false(_camera_svc.has_bounds())
-	var first_fade := {"done": false, "err": OK}
+	var first_fade := {"done": false, "err": OK, "removed": false, "saw_bounds": false}
+	var detach_runner_on_fade_in := func() -> void:
+		if not bool(first_fade["done"]) and _runner.get_parent() == _stage:
+			first_fade["saw_bounds"] = _camera_svc.has_bounds()
+			_stage.remove_child(_runner)
+			first_fade["removed"] = true
+	_world_container.child_entered_tree.connect(func(_node: Node) -> void:
+		detach_runner_on_fade_in.call_deferred()
+	, CONNECT_ONE_SHOT)
 	var first_coro := func() -> void:
 		first_fade["err"] = await _runner.enter_map("base:village", "", {}, &"", 0.08)
 		first_fade["done"] = true
 	first_coro.call()
-	var removed_runner := false
 	for _i in range(120):
 		await tree.process_frame
-		if not removed_runner and _world_container.get_child_count() > 0:
-			_stage.remove_child(_runner)
-			removed_runner = true
 		if bool(first_fade["done"]):
 			break
-	assert_true(removed_runner and bool(first_fade["done"]))
+	assert_true(bool(first_fade["removed"]) and bool(first_fade["saw_bounds"]) and bool(first_fade["done"]))
 	assert_error_code(first_fade["err"] as Error, ERR_UNAVAILABLE)
 	assert_eq(_world_container.get_child_count(), 0)
 	assert_false(_camera_svc.has_bounds(), "首次淡入进房中途 runner 离树后必须清除相机残留边界")
@@ -1460,7 +1466,7 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 		same_mode_abort["err"] = await r2.enter_map("base:village_b", "", {}, &"", 0.08)
 		same_mode_abort["done"] = true
 	abort_coro.call()
-	await tree.process_frame
+	assert_true(r2.is_entering_map() and _transition.is_transitioning() and is_instance_valid(old_v))
 	old_v.free()
 	_stage.remove_child(c2)
 	for _i in range(120):
@@ -1478,20 +1484,24 @@ func test_float32_overflow_actor_free_detached_container_and_rollback_safety_gua
 	var detached_old := r2.get_active_room()
 	c2.remove_child(detached_old)
 	_stage.add_child(_transition)
-	var leak_fade := {"done": false, "err": OK}
+	var leak_fade := {"done": false, "err": OK, "killed": false, "saw_bounds": false}
+	var detach_trans_on_fade_in := func() -> void:
+		if not bool(leak_fade["done"]) and _transition.get_parent() == _stage:
+			leak_fade["saw_bounds"] = _camera_svc.has_bounds()
+			_stage.remove_child(_transition)
+			leak_fade["killed"] = true
+	c2.child_entered_tree.connect(func(_node: Node) -> void:
+		detach_trans_on_fade_in.call_deferred()
+	, CONNECT_ONE_SHOT)
 	var leak_coro := func() -> void:
 		leak_fade["err"] = await r2.enter_map("base:village", "", {}, &"", 0.08)
 		leak_fade["done"] = true
 	leak_coro.call()
-	var killed_trans := false
 	for _i in range(120):
 		await tree.process_frame
-		if not killed_trans and c2.get_child_count() > 0:
-			_stage.remove_child(_transition)
-			killed_trans = true
 		if bool(leak_fade["done"]):
 			break
-	assert_true(killed_trans and bool(leak_fade["done"]))
+	assert_true(bool(leak_fade["killed"]) and bool(leak_fade["saw_bounds"]) and bool(leak_fade["done"]))
 	assert_error_code(leak_fade["err"] as Error, ERR_UNAVAILABLE)
 	assert_true(is_instance_valid(detached_old))
 	assert_false(_camera_svc.has_bounds(), "游离旧房切新房淡入失败后不得残留失败新房的相机边界")
@@ -2239,3 +2249,95 @@ func test_interaction_probe_scales_past_decor_count_and_is_independent_of_child_
 				_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
 				assert_eq(hits.size(), 1, "超出交互距离后距离过滤应继续拦截交互")
 				box.free()
+
+
+class NonXYCustomExplorationMode:
+	extends ExplorationMode
+
+	var return_invalid: bool = false
+	var cell_id: String = "north_hall"
+
+	func capture_location(map_id: String, entry_id: String = "") -> LocationRecord:
+		if return_invalid:
+			return null
+		return LocationRecord.create(map_id, entry_id, {"cell": cell_id})
+
+
+func test_adr0013_sync_active_location_captures_real_position_room_state_and_guards() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	# 未配置与无活动房间前置守卫
+	assert_error_code(_runner.sync_active_location(), ERR_UNCONFIGURED, "未配置前同步位置应返回 ERR_UNCONFIGURED")
+
+	var modes := ImplementationSet.new(TopDownExplorationMode.new())
+	assert_error_code(modes.add(&"side", SideScrollExplorationMode.new()), OK)
+	var custom_mode := NonXYCustomExplorationMode.new()
+	assert_error_code(modes.add(&"grid", custom_mode), OK)
+	assert_error_code(_host.start([modes]), OK)
+	assert_error_code(
+		_runner.configure(_world_container, _world, _input, _focus, _lifecycle, _transition, _camera_svc, _audio),
+		OK
+	)
+	assert_error_code(_runner.bind_mode_set(modes), OK)
+	assert_error_code(_runner.sync_active_location(), ERR_DOES_NOT_EXIST, "无活动房间时同步位置应返回 ERR_DOES_NOT_EXIST")
+
+	# 1. 俯视房间：主角实际移动后 sync_active_location() 写入真实坐标与房间自定义状态
+	assert_error_code(_runner.register_map("base:village", _pack_top_down_room(false, true)), OK)
+	assert_error_code(_runner.register_map("base:cave", _pack_side_scroll_cave_room()), OK)
+	assert_error_code(await _runner.enter_map("base:village", "default"), OK)
+	var v_room := _runner.get_active_room() as StatefulVillageRoom
+	var v_actor := v_room.get_node("Player") as CharacterBody2D
+	var initial_x := float(_world.get_location().placement.get("x", 0.0))
+	v_actor.position = Vector2(initial_x + 46.5, 92.25)
+	v_room.torch_lit = true
+	assert_error_code(_runner.sync_active_location(), OK, "空闲活动俯视房间同步位置应返回 OK")
+	var synced := _world.get_location()
+	assert_eq(synced.map_id, "base:village")
+	assert_eq(synced.entry_id, "default")
+	assert_true(absf(float(synced.placement["x"]) - (initial_x + 46.5)) < 0.01, "应采集真实移动后的 X 坐标")
+	assert_true(absf(float(synced.placement["y"]) - 92.25) < 0.01, "应采集真实移动后的 Y 坐标")
+	assert_true(bool(_world.get_room_value(v_room.room_id, "torch_lit", false)), "sync_active_location 应一并调用房间 save_room_state 钩子")
+
+	# 2. 挂起态与离树态均拒绝同步
+	assert_true(bool(_runner.suspend_active_map()["ok"]))
+	assert_error_code(_runner.sync_active_location(), ERR_BUSY, "挂起态同步位置应返回 ERR_BUSY")
+	assert_error_code(_runner.resume_suspended_map(), OK)
+	_stage.remove_child(_runner)
+	assert_error_code(_runner.sync_active_location(), ERR_UNAVAILABLE, "离树态同步位置应返回 ERR_UNAVAILABLE")
+	_stage.add_child(_runner)
+
+	# 3. 2D 位置探索模式下主角坐标非有限或节点释放时，严禁静默以空 placement 报告成功
+	v_actor.position = Vector2(NAN, 10.0)
+	assert_error_code(_runner.sync_active_location(), ERR_INVALID_DATA, "主角坐标 NaN 时必须返回 ERR_INVALID_DATA")
+	v_actor.position = Vector2(100.0, 20.0)
+	v_actor.free()
+	assert_error_code(_runner.sync_active_location(), ERR_INVALID_DATA, "受控主角已释放时必须返回 ERR_INVALID_DATA")
+
+	# 4. 非 x/y 自定义探索模式（grid）：合法非 x/y placement 应成功，返回 null 应失败而不污染 WorldState
+	assert_error_code(await _runner.enter_map("base:village", "west", {}, &"grid"), OK)
+	custom_mode.cell_id = "altar_cell"
+	assert_error_code(_runner.sync_active_location(), OK, "自定义非 x/y 模式返回合法 placement 应同步成功")
+	assert_eq(String(_world.get_location().placement.get("cell", "")), "altar_cell")
+	assert_eq(_world.get_location().entry_id, "west")
+	custom_mode.return_invalid = true
+	assert_error_code(_runner.sync_active_location(), ERR_INVALID_DATA, "自定义模式采集返回 null 时应返回 ERR_INVALID_DATA")
+	assert_eq(String(_world.get_location().placement.get("cell", "")), "altar_cell", "采集失败不得覆写既有 WorldState 位置")
+
+	# 5. 横版模式同步真实移动位置与朝向
+	assert_error_code(await _runner.enter_map("base:cave", "default", {}, &"side"), OK)
+	var c_actor := _runner.get_active_room().get_node("Player") as CharacterBody2D
+	c_actor.position = Vector2(215.0, -18.0)
+	assert_error_code(_runner.sync_active_location(), OK)
+	assert_eq(_world.get_location().map_id, "base:cave")
+	assert_true(absf(float(_world.get_location().placement["x"]) - 215.0) < 0.01)
+	assert_true(absf(float(_world.get_location().placement["y"]) - (-18.0)) < 0.01)
+
+	# 6. 非零淡出切图期间 sync_active_location 必须返回 ERR_BUSY
+	_runner.enter_map("base:village", "default", {}, &"", 0.08)
+	assert_true(_runner.is_entering_map())
+	assert_error_code(_runner.sync_active_location(), ERR_BUSY, "淡出淡入切图期间 sync_active_location 必须返回 ERR_BUSY")
+	var wait_deadline := Time.get_ticks_msec() + 1500
+	while _runner.is_entering_map() and Time.get_ticks_msec() < wait_deadline:
+		await tree.process_frame
+	assert_false(_runner.is_entering_map())
+	assert_eq(_runner.get_active_map_id(), "base:village")
+	await tree.process_frame

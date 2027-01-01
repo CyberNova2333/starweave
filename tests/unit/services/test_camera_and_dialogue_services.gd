@@ -705,6 +705,104 @@ func test_dialogue_driver_set_assembly_unified_staging_and_commit_boundary() -> 
 	dlg.cancel_dialogue()
 
 
+func test_dialogue_completed_signal_distinguishes_normal_finish_from_cancel_detach_and_failure() -> void:
+	var pack_res := _load_dialogue_fixture()
+	assert_true(pack_res.ok)
+	var world := WorldState.new()
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	var focus := FocusStackService.new()
+	var dlg := DialogueService.new()
+	_stage.add_child(focus)
+	_stage.add_child(dlg)
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, null, focus), OK)
+
+	var event_log: Array[String] = []
+	var completed_ids: Array[String] = []
+	dlg.dialogue_ended.connect(func(did: String) -> void: event_log.append("ended:" + did))
+	dlg.dialogue_completed.connect(func(did: String) -> void:
+		event_log.append("completed:" + did)
+		completed_ids.append(did)
+	)
+
+	# 1. 零行直接结束的对话：正常发出一次 dialogue_ended 与一次 dialogue_completed（先 ended 后 completed）
+	assert_error_code(dlg.start_dialogue("base:instant", "start"), OK)
+	assert_eq(event_log, ["ended:base:instant", "completed:base:instant"])
+	assert_eq(completed_ids, ["base:instant"])
+
+	# 2. 选项自然结束（离开 -> END）与多行推进自然结束：各只发出一次 dialogue_completed
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(dlg.start_dialogue("base:guard", "start"), OK)
+	assert_error_code(dlg.advance(1), OK)
+	assert_eq(event_log, ["ended:base:guard", "completed:base:guard"])
+
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), OK)
+	assert_error_code(dlg.advance(), OK)
+	assert_eq(completed_ids, [], "对话未到达终结前不得提前发出 dialogue_completed")
+	assert_error_code(dlg.advance(), OK)
+	assert_eq(event_log, ["ended:base:auto_skip", "completed:base:auto_skip"])
+
+	# 3. 主动 cancel_dialogue()：仅发 dialogue_ended，绝不发 dialogue_completed
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), OK)
+	dlg.cancel_dialogue()
+	assert_eq(event_log, ["ended:base:auto_skip"])
+	assert_eq(completed_ids, [])
+
+	# 4. 离树 _exit_tree() 中止：仅发 dialogue_ended，绝不发 dialogue_completed
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), OK)
+	_stage.remove_child(dlg)
+	assert_eq(event_log, ["ended:base:auto_skip"])
+	assert_eq(completed_ids, [])
+	_stage.add_child(dlg)
+
+	# 5. 启动失败与非法选项推进失败：绝不发 dialogue_completed
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(dlg.start_dialogue("base:missing_dialogue", "start"), ERR_DOES_NOT_EXIST)
+	assert_eq(event_log, [])
+	assert_error_code(dlg.start_dialogue("base:guard", "start"), OK)
+	assert_error_code(dlg.advance(0), ERR_UNAUTHORIZED)
+	assert_eq(completed_ids, [])
+	dlg.cancel_dialogue()
+	assert_eq(completed_ids, [])
+
+	# 6. 提交阶段观察者令 DialogueService 离树中止：虽返回 OK 反映领域提交，但表现中止不发 dialogue_completed
+	event_log.clear()
+	completed_ids.clear()
+	assert_error_code(world.add_item("base:apple", 2), OK)
+	assert_error_code(dlg.start_dialogue("base:trade_apple", "start"), OK)
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:apple" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.advance(0), OK)
+	assert_eq(completed_ids, [], "推进提交期间服务离树中止不得发出 dialogue_completed")
+	assert_eq(event_log, ["ended:base:trade_apple"])
+	_stage.add_child(dlg)
+
+	# 7. 监听 dialogue_completed 启动下一段对话不会与旧对话 dialogue_ended 互相干扰
+	event_log.clear()
+	completed_ids.clear()
+	var chained_err := [ERR_BUG]
+	dlg.dialogue_completed.connect(func(did: String) -> void:
+		if did == "base:enter_apple":
+			chained_err[0] = dlg.start_dialogue("base:instant", "start")
+	, CONNECT_ONE_SHOT)
+	assert_error_code(dlg.start_dialogue("base:enter_apple", "start"), OK)
+	assert_error_code(dlg.advance(), OK)
+	assert_error_code(chained_err[0] as Error, OK)
+	assert_eq(completed_ids, ["base:enter_apple", "base:instant"])
+
+
 func _load_dialogue_fixture() -> PackLoadResult:
 	var base_defs := {
 		"dialogues": {

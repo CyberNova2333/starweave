@@ -248,3 +248,49 @@ func test_manual_quest_definition_normalization_and_signal_reentrancy_lock() -> 
 	assert_true(bool(r1["ok"]))
 	assert_eq(reentry_errors, [ERR_BUSY], "提交与发射信号期间重入 dispatch_event 必须返回 ERR_BUSY")
 	assert_eq(stage_log, ["a->b"])
+
+
+func test_action_catalog_get_action_schema_deep_copy_and_zero_arg_distinction() -> void:
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	assert_error_code(
+		catalog.register_action("ping_bell", {}, func(_w: WorldState, _p: Dictionary) -> Error: return OK),
+		OK
+	)
+	assert_error_code(
+		catalog.register_action(
+			"grant_bonus",
+			{
+				"amount": {"type": "int", "required": true},
+				"note": {"type": "string", "required": false},
+			},
+			func(_w: WorldState, _p: Dictionary) -> Error: return OK
+		),
+		OK
+	)
+	catalog.seal()
+
+	# 1. 内置动作 Schema 完整返回且为深拷贝（修改返回值绝不污染内部表）
+	var add_schema := catalog.get_action_schema("add_item")
+	assert_eq(add_schema.size(), 2)
+	assert_eq(String((add_schema["item"] as Dictionary)["type"]), "string")
+	assert_true(bool((add_schema["item"] as Dictionary)["required"]))
+	assert_eq(String((add_schema["count"] as Dictionary)["type"]), "int")
+	(add_schema["item"] as Dictionary)["type"] = "mutated"
+	add_schema["injected"] = {"type": "bool", "required": false}
+	var add_schema_again := catalog.get_action_schema("add_item")
+	assert_eq(String((add_schema_again["item"] as Dictionary)["type"]), "string", "修改返回字典绝不能污染 ActionCatalog 内部 Schema")
+	assert_false(add_schema_again.has("injected"))
+
+	# 2. 自定义带可选参数动作 Schema 精确还原
+	var bonus_schema := catalog.get_action_schema("grant_bonus")
+	assert_eq(String((bonus_schema["amount"] as Dictionary)["type"]), "int")
+	assert_true(bool((bonus_schema["amount"] as Dictionary)["required"]))
+	assert_eq(String((bonus_schema["note"] as Dictionary)["type"]), "string")
+	assert_false(bool((bonus_schema["note"] as Dictionary)["required"]))
+
+	# 3. 已注册的无参数动作与未注册动作通过 has_action() 精确区分
+	assert_true(catalog.has_action("ping_bell"))
+	assert_eq(catalog.get_action_schema("ping_bell"), {})
+	assert_false(catalog.has_action("missing_action"))
+	assert_eq(catalog.get_action_schema("missing_action"), {})
