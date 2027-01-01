@@ -282,25 +282,29 @@ class TestWebPreviewStaticChecks(unittest.TestCase):
         self.assertIsNone(verifier._extract_save_position({"payload": {}}))
 
     def test_landing_and_workflow_contracts(self) -> None:
-        html_text = (ROOT / "web_preview/site/index.html").read_text(encoding="utf-8")
-        self.assertNotIn("<script", html_text.lower())
-        self.assertIn("script-src 'none'", html_text)
-        self.assertIn('class="title-zh"', html_text)
-        for href in re.findall(r'href="([^"]+)"', html_text):
-            if href.startswith("https://") or href.startswith("__SOURCE_"):
-                continue
-            self.assertTrue(href.startswith("./"), href)
-            self.assertNotIn("://", href)
+        site_dir = ROOT / "web_preview/site"
+        landing_fragment = (site_dir / "landing.html").read_text(encoding="utf-8")
+        sources_fragment = (site_dir / "sources.html").read_text(encoding="utf-8")
+        for fragment in (landing_fragment, sources_fragment):
+            self.assertNotIn("<script", fragment.lower())
+            self.assertNotIn("<style", fragment.lower())
+            self.assertNotRegex(fragment, r"(?i)\sstyle\s*=")
+        self.assertIn("__DOCS_URL__", landing_fragment)
+        self.assertIn("__ROOT__game/index.html", landing_fragment)
+        self.assertNotIn("__SOURCE_COMMIT", landing_fragment)
+        self.assertNotIn("preview-release.json", landing_fragment)
         for token in (
-            "__PREVIEW_VERSION__",
+            "__SOURCE_COMMIT__",
             "__SOURCE_COMMIT_SHORT__",
             "__SOURCE_COMMIT_URL__",
             "__SOURCE_ARCHIVE_URL__",
-            "__BUILD_STATE_TEXT__",
+            "__SOURCE_STATE_LABEL__",
         ):
-            self.assertIn(token, html_text)
+            self.assertIn(token, sources_fragment)
         self.assertTrue((ROOT / "web_preview/.gdignore").is_file())
 
+        commit = "a" * 40
+        docs_url = "https://docs.cbnv.me/starweave/"
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp) / "stage"
             stage.mkdir()
@@ -308,16 +312,63 @@ class TestWebPreviewStaticChecks(unittest.TestCase):
                 ROOT,
                 stage,
                 plugin_version="0.1.0",
-                source_commit="a" * 40,
+                source_commit=commit,
                 source_dirty=False,
+                docs_url=docs_url,
             )
             built_html = (stage / "index.html").read_text(encoding="utf-8")
-            self.assertNotIn("__PREVIEW_", built_html)
-            self.assertNotIn("__SOURCE_", built_html)
-            self.assertNotIn("__BUILD_", built_html)
+            sources_html = (stage / "sources/index.html").read_text(encoding="utf-8")
+            preview_css = (stage / "preview.css").read_text(encoding="utf-8")
+            for rendered in (built_html, sources_html):
+                self.assertNotRegex(rendered, r"__[A-Z][A-Z0-9_]+__")
+                self.assertNotRegex(rendered, r"(?i)\sstyle\s*=")
+                self.assertNotIn("<style", rendered.lower())
+                self.assertIn("style-src 'self'", rendered)
+                self.assertIn("script-src 'self'", rendered)
+                self.assertIn(f'href="{docs_url}"', rendered)
+            self.assertEqual(re.findall(r"<script\b[^>]*>", built_html), ['<script src="./preview.js">'])
+            self.assertEqual(re.findall(r"<script\b[^>]*>", sources_html), ['<script src="../preview.js">'])
+            self.assertNotIn(commit, built_html)
+            self.assertNotIn(commit[:12], built_html)
+            self.assertNotIn("preview-release.json", built_html)
+            self.assertNotIn("构建状态", built_html)
+            self.assertIn('href="./game/index.html"', built_html)
+            self.assertIn(commit, sources_html)
+            self.assertIn(commit[:12], sources_html)
+            self.assertIn("preview-release.json", sources_html)
+            self.assertIn("--docs-primary: #0c5cab", preview_css)
+            self.assertNotIn("@import", preview_css.lower())
+            self.assertIsNone(re.search(r"url\(\s*['\"]?(?:https?:)?//", preview_css, re.IGNORECASE))
+            for name in builder.THEME_FONT_FILES:
+                self.assertTrue((stage / "fonts" / name).is_file(), name)
             self.assertTrue((stage / "brand/logo.png").is_file())
             self.assertTrue((stage / "brand/logo.svg").is_file())
 
+    def test_theme_shell_and_docs_url_guards(self) -> None:
+        self.assertEqual(builder._validate_docs_url("https://docs.cbnv.me/starweave/"), "https://docs.cbnv.me/starweave/")
+        for bad in (
+            "http://docs.cbnv.me/starweave/",
+            "https://user:pw@example.com/starweave/",
+            "https://docs.cbnv.me/starweave/?x=1",
+            "https://docs.cbnv.me/starweave/#top",
+            "javascript:alert(1)",
+            "/starweave/",
+        ):
+            with self.assertRaises(ValueError, msg=bad):
+                builder._validate_docs_url(bad)
+        _, toggle_html = builder._theme_assets(ROOT)
+        for bad_body in ('<p style="color:red">x</p>', "<style>p{color:red}</style>"):
+            with self.assertRaises(ValueError):
+                builder._render_shell(
+                    title="测试",
+                    prefix="./",
+                    docs_url="https://docs.cbnv.me/starweave/",
+                    active="home",
+                    body_html=bad_body,
+                    toggle_html=toggle_html,
+                )
+
+    def test_web_preview_workflow_contracts(self) -> None:
         workflow = (ROOT / ".github/workflows/web_preview.yml").read_text(encoding="utf-8")
         auto_trigger_re = re.compile(r"(?m)^\s*['\"]?(?:push|pull_request)['\"]?\s*:")
 

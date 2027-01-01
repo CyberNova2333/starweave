@@ -1,11 +1,15 @@
 # Starweave 网页试玩预览
 
-本目录保存网页试玩的静态落地页源文件与 OFL 中文子集。构建与验收工具位于 `tools/build_web_preview.py` 和 `tools/verify_web_preview.py`，决策与边界见 [ADR-0020](../docs/adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)。
+本目录保存网页试玩的共享主题展示片段（`site/landing.html`、`site/sources.html`）、显示偏好脚本（`site/preview.js`）、桥接样式（`bridge.css`）与 OFL 中文子集（`fonts/`）。构建与验收工具位于 `tools/build_web_preview.py` 和 `tools/verify_web_preview.py`，决策与边界见 [ADR-0020](../docs/adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)。
 
 网页试玩公开目标是：
 
-- 品牌与说明落地页：`https://starweave.cbnv.me/`
+- 试玩首页（面向玩家）：`https://starweave.cbnv.me/`
 - 直接进入游戏：`https://starweave.cbnv.me/game/`
+- 对应源码与许可页（独立子页）：`https://starweave.cbnv.me/sources/`
+- 明文许可目录：`https://starweave.cbnv.me/licenses/`
+
+展示外壳直接复用 `docs-site/.vitepress/theme/style.css` 的设计变量与 `@font-face`（IBM Plex Sans / JetBrains Mono）、`toggle.ts` 的昼夜开关模板以及品牌 Logo，与文档站及其他项目保持一致的蓝白网格浅色 / 深色主题。玩家首页只保留标题、简介、开始试玩 / 阅读文档入口、三步操作指引与页脚许可入口，**不展示提交哈希、构建状态或哈希清单直链**；完整来源提交、源码 ZIP、构建状态标签与 `preview-release.json` 入口放在独立的 `sources/` 页。外壳 CSP 为 `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`，不加载任何外部脚本、字体或统计服务。
 
 它不同于 `docs-site/`（VitePress 产品文档）与中央文档站（`https://docs.cbnv.me/starweave/`），也不替代 GitHub Release 中的原生沙盒下载。
 
@@ -25,8 +29,9 @@ python3 tools/build_web_preview.py --out-dir dist/web-preview
 
 - 默认输出在根目录 `/dist/web-preview/`（已被 `.gitignore` 与 `SEC-004` 隔离），不写入或覆盖任何候选插件包和冻结原生发行文件。
 - 构建器在系统临时目录调用 `build_release_package(..., allow_prerelease=True)` 生成临时插件包，再复制 `samples/sandbox/`；不会修改 `addons/`、`samples/`、`project.godot` 或 `/dist/` 其他文件。临时包包含当前最新的根级注入台账，仅供网页预览使用，不是也不替换 `0.1.0` 正式冻结候选包。
-- 沙盒内置离线许可页的「项目与源码」分页沿用原有硬编码 `v0.1.0` 标签说明文案；由于阶段 C 标签尚未创建，实际网页构建来源以预览站外部落地页与 `licenses/README.txt` 记录的完整提交哈希和源码归档链接为准。
-- 本地未提交改动会被记录在 `preview-release.json` 的 `source_dirty: true` 与落地页状态中，不冒充干净提交构建。CI 传 `--require-clean-source` 强制工作区干净。
+- 沙盒内置离线许可页的「项目与源码」分页沿用原有硬编码 `v0.1.0` 标签说明文案；由于阶段 C 标签尚未创建，实际网页构建来源以预览站 `sources/` 子页与 `licenses/README.txt` 记录的完整提交哈希和源码归档链接为准（玩家首页 `index.html` 不显示这些信息）。
+- 本地未提交改动会被记录在 `preview-release.json` 的 `source_dirty: true` 与 `sources/` 子页状态标签中，不冒充干净提交构建。CI 传 `--require-clean-source` 强制工作区干净。
+- 外壳文档按钮默认指向 `https://github.com/CyberNova2333/starweave/tree/main/docs/guide`（中央文档站 `https://docs.cbnv.me/starweave/` 上线并验证后切换为该地址），可用 `--docs-url <HTTPS URL>` 指定；拒绝非 HTTPS、带凭据、查询串或片段的地址。
 - 构建期间会完成：ETC2/ASTC 配置、单线程无扩展 Web 预设、Godot `FontFile.has_char()` 全字符覆盖检查、PCK 编辑器/原生扩展隔离和离线许可检查、字体 OFL 哈希与来源核对、全文件 SHA-256 清单。
 - 只有暂存产物全部检查通过后才会替换既有输出目录；没有本工具 `preview-release.json` 标记的非空目录、损坏标记目录和符号链接目录都会被拒绝覆盖。
 
@@ -48,7 +53,7 @@ python3 tools/verify_web_preview.py \
 
 验收脚本会启动只监听 `127.0.0.1` 的本地 HTTP 服务，明确以 `application/wasm` 提供 `.wasm`，不发送 COOP/COEP 头，并检查：
 
-- 落地页品牌 Logo 尺寸与相对链接、许可文件可访问、严格 CSP；
+- 试玩首页品牌 Logo 尺寸与相对链接、许可文件与 `sources/` 子页可访问、严格 CSP 下无内联脚本/样式、IBM Plex Sans 生效、玩家首页不含提交哈希与构建状态；昼夜开关点击切换、`localStorage` 重载保持与状态恢复；`sources/` 子页展示实际来源提交；
 - 键盘进入游戏、移动、暂停菜单、保存，以及 IndexedDB 中 `slot_1` JSON 记录真实存在；
 - 整页重载后存档字节哈希不变，随后通过标题菜单读档进入房间，再通过暂停菜单回存：核对新主档时间戳更新、第一次主档成为 `.bak` 备份，且回存位置与第一次保存位置一致（能拦住误点新开局或方向键失效）；
 - 离线许可视图与标题、房间画面均有显著差异，并且 `ArrowRight` 翻页会改变正文；页面异常、console error、失败请求（导航取消除外）和 HTTP 4xx/5xx 均为零；
@@ -107,6 +112,7 @@ gh workflow run web_preview.yml --repo CyberNova2333/starweave --ref main -f dep
 
 ## 许可说明
 
-- 落地页 HTML/CSS 为项目第一方源码，适用 AGPL-3.0-only 及附加条款；不加载任何第三方脚本、字体或统计服务。
-- 网页图标、首页标识和游戏启动图均来自[折叠织带母版](../brand/README.md)（`A-07`）。字体子集在 `web_preview/fonts/`（`A-08`，SIL OFL 1.1）。完整 `OFL.txt` 随 PCK 与 `/licenses/OFL.txt` 双份提供。
-- 网页 `/licenses/` 提供项目五份许可/台账、Kenney CC0、字体 OFL、Godot MIT 正文与源码提交链接；当前 Web 运行时内嵌第三方组件的完整版权与许可证正文由游戏内「许可与声明 → Godot与第三方」按实际运行时的 `Engine` API 离线提供。
+- 展示片段、`bridge.css` 与 `preview.js` 为项目第一方源码，适用 AGPL-3.0-only 及附加条款；共享样式 `style.css` 与昼夜开关模板 `toggle.ts` 在构建时原样提取本地片段，不加载任何第三方脚本、远程字体或统计服务。
+- 网页图标、首页标识和游戏启动图均来自[折叠织带母版](../brand/README.md)（`A-07`）。游戏内中文字体子集在 `web_preview/fonts/`（`A-08`，SIL OFL 1.1）。完整 `OFL.txt` 随 PCK 与 `/licenses/OFL.txt` 双份提供。
+- 外壳自托管拉丁字体 IBM Plex Sans 与 JetBrains Mono（`A-04`、`A-05`，SIL OFL 1.1）从 `docs-site/.vitepress/theme/fonts/` 原样复制到 `/fonts/`（不进入 PCK），对应完整 OFL 文本复制到 `/licenses/` 并在 `/sources/` 与 `/licenses/` 链接。
+- 网页 `/licenses/` 提供项目许可与台账、Kenney CC0、字体 OFL、Godot MIT 正文与源码提交链接；当前 Web 运行时内嵌第三方组件的完整版权与许可证正文由游戏内「许可与声明 → Godot与第三方」按实际运行时的 `Engine` API 离线提供。
