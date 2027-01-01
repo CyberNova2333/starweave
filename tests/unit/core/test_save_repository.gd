@@ -447,6 +447,25 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	assert_false(miss_res.ok)
 	assert_eq(miss_res.code, SaveOperationResult.CODE_PACK_MISMATCH)
 	assert_eq(miss_res.missing_packs, PackedStringArray(["pack_b"]))
+	assert_eq(miss_res.expected_datapacks.size(), 2, "缺包结果必须携带存档记录的有序期望数据包列表")
+	assert_true(miss_res.expected_datapacks.is_read_only(), "expected_datapacks 外层数组必须只读")
+	assert_true(miss_res.expected_datapacks[0].is_read_only(), "expected_datapacks 内层字典必须只读")
+	assert_true(miss_res.expected_datapacks[1].is_read_only(), "expected_datapacks 全部内层字典必须只读")
+	var exp0_keys := miss_res.expected_datapacks[0].keys()
+	exp0_keys.sort()
+	assert_eq(exp0_keys, ["id", "version"], "expected_datapacks 仅允许包含 id 与 version 字段")
+	assert_eq(miss_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(miss_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
+	assert_false(miss_res.expected_datapacks[0].has("content_sha256"), "expected_datapacks 不得暴露内部哈希字段")
+	# 动态属性整体赋值与副本修改均不得改写权威恢复信息，且不产生运行错误日志
+	miss_res.set("expected_datapacks", [{"id": "tampered", "version": "9.9.9"}])
+	var working_copy := miss_res.expected_datapacks.duplicate(true)
+	(working_copy[0] as Dictionary)["version"] = "9.9.9"
+	working_copy.clear()
+	assert_eq(miss_res.expected_datapacks.size(), 2, "外部属性赋值或副本篡改不得影响权威 expected_datapacks")
+	assert_eq(miss_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(miss_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
+	assert_true(SaveOperationResult.success().expected_datapacks.is_read_only(), "成功结果默认空 expected_datapacks 亦须只读")
 	assert_eq(mem.store["slots/packs.json"], original_bytes, "缺包时严禁修改原档")
 
 	# 3. 调换 datapack 顺序阻断（PACK_ORDER_MISMATCH）
@@ -454,6 +473,11 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	assert_false(order_res.ok)
 	assert_eq(order_res.code, SaveOperationResult.CODE_PACK_ORDER_MISMATCH)
 	assert_true(order_res.order_changed)
+	assert_true(order_res.expected_datapacks.is_read_only(), "改序结果的 expected_datapacks 外层数组必须只读")
+	assert_true(order_res.expected_datapacks[0].is_read_only(), "改序结果的 expected_datapacks 内层字典必须只读")
+	assert_eq(order_res.expected_datapacks.size(), 2)
+	assert_eq(order_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(order_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
 
 	# 4. 注册显式 pack_rule 后允许受控迁移并读档
 	var pack_mig := SaveMigrator.new()
@@ -472,6 +496,50 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	var tampered_res := repo.load_slot("tampered", w_miss, q_miss, reg_ab)
 	assert_false(tampered_res.ok)
 	assert_eq(tampered_res.code, SaveOperationResult.CODE_CORRUPTED_PRIMARY)
+
+
+func test_has_slot_existence_side_effect_free_and_distinct_from_loadability() -> void:
+	var local := LocalFileSaveStorage.new(_tmp_root.path_join("has_slot_saves"))
+	var mem := DuckMemoryStorage.new()
+	var broken := BrokenDuckStorage.new()
+	var choices := ImplementationSet.new(local)
+	assert_error_code(choices.add(&"mem", mem), OK)
+	assert_error_code(choices.add(&"broken", broken), OK)
+	assert_error_code(_host.start([choices]), OK)
+
+	var repo := SaveRepository.new(choices, 1, 1)
+	var catalog := ActionCatalog.new()
+	catalog.register_builtin_actions()
+	var world := WorldState.new()
+	assert_error_code(world.set_flag("untouched", true), OK)
+	var quests := _build_sample_quests(world, catalog)
+	var reg := _build_empty_registry()
+
+	# 1. 不存在槽位、非法槽位名、未知后端与故障返回非 bool 均按 Fail-Closed 返回 false 且零副作用
+	assert_false(repo.has_slot("slot_1"), "尚未保存时 has_slot 应为 false")
+	assert_false(repo.has_slot(""), "空白槽位 ID 应返回 false")
+	assert_false(repo.has_slot("../escape"), "非法路径槽位 ID 应返回 false")
+	assert_false(repo.has_slot("slot_1", &"missing_backend"), "未知存储后端应返回 false")
+	assert_false(repo.has_slot("slot_1", &"mem"), "内存后端尚无存档时应返回 false")
+	assert_false(repo.has_slot("slot_1", &"broken"), "故障后端返回非 bool 时 has_slot 必须 Fail-Closed 返回 false")
+
+	# 2. 保存后返回 true，且不修改当前 WorldState / QuestRunner、不触发任何 read_bytes()
+	assert_true(repo.save_slot("slot_1", world, quests, reg).ok)
+	assert_true(repo.has_slot("slot_1"), "本地文件保存后 has_slot 应返回 true")
+	assert_false(repo.has_slot("slot_2"), "其他槽位仍为 false")
+	assert_false(repo.has_slot("slot_1", &"mem"), "另一存储后端隔离不受影响")
+	assert_eq(mem.read_log, [], "has_slot 仅探测 exists()，不得读取文件内容")
+	assert_eq(world.get_flag("untouched"), true, "has_slot 绝不得修改 WorldState")
+	assert_eq(quests.get_stage("base:intro"), "idle", "has_slot 绝不得修改 QuestRunner")
+
+	# 3. 明确区分「文件存在」与「存档完整可读」：写入损坏文本后 has_slot 为 true，但 load_slot 报错保护原档
+	mem.store["slots/corrupt.json"] = "{broken".to_utf8_buffer()
+	assert_true(repo.has_slot("corrupt", &"mem"), "损坏文件物理存在时 has_slot 仍如实返回 true")
+	assert_eq(mem.read_log, [], "探测损坏槽位存在性时亦不得执行 read_bytes()")
+	var bad_load := repo.load_slot("corrupt", world, quests, reg, null, &"mem")
+	assert_false(bad_load.ok)
+	assert_eq(bad_load.code, SaveOperationResult.CODE_CORRUPTED_PRIMARY)
+	assert_eq(world.get_flag("untouched"), true, "探测与失败读档均不得篡改 WorldState")
 
 
 func _build_empty_registry() -> ContentRegistry:

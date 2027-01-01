@@ -107,6 +107,18 @@ func load_slot_from_backup(
 	return _load_slot_internal(slot_id, world, quests, registry, migrator, backend_id, true)
 
 
+## 无副作用查询指定槽位在存储后端中是否存在。
+## 仅反映槽位文件/条目存在与否，不加载存档、不修改 WorldState 或 QuestRunner，亦不保证主档未损坏或与当前版本/数据包兼容。
+func has_slot(slot_id: String, backend_id: StringName = &"") -> bool:
+	if not _is_valid_slot_id(slot_id):
+		return false
+	var backend := _select_backend(backend_id)
+	if backend == null:
+		return false
+	var check := _backend_exists_checked(backend, _slot_key(slot_id))
+	return bool(check["ok"]) and bool(check["exists"])
+
+
 func save_meta_profile(
 	profile: MetaProfile,
 	backend_id: StringName = &""
@@ -364,7 +376,8 @@ static func _build_pack_mismatch_result(compat: Dictionary, backup_ok: bool) -> 
 		ERR_FILE_UNRECOGNIZED,
 		String(compat["code"]),
 		"存档记录的玩法数据包组合与当前不兼容，已保留原档，请恢复所需内容包或提供迁移规则。",
-		backup_ok
+		backup_ok,
+		compat.get("expected_datapacks", []) as Array
 	)
 	mismatch.missing_packs = compat["missing_packs"]
 	mismatch.added_packs = compat["added_packs"]
