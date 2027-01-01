@@ -1,0 +1,368 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://samples/sandbox/ui/sandbox_hud.gd" id="1_0wyge"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_myomg"]
+bg_color = Color(0.06, 0.08, 0.13, 0.88)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.68, 0.76, 0.9, 0.9)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_3lk1q"]
+bg_color = Color(0.05, 0.07, 0.13, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(1, 0.88, 0.4, 0.98)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ytyol"]
+bg_color = Color(0.06, 0.08, 0.14, 0.97)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.95, 0.96, 1, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_xdqfb"]
+bg_color = Color(0.12, 0.05, 0.07, 0.97)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.95, 0.42, 0.42, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="SandboxHud" type="CanvasLayer" unique_id=1924172762]
+layer = 20
+script = ExtResource("1_0wyge")
+
+[node name="Root" type="Control" parent="." unique_id=2013741385]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="TopHudBar" type="PanelContainer" parent="Root" unique_id=1748077890]
+layout_mode = 0
+anchor_right = 1.0
+offset_left = 6.0
+offset_top = 6.0
+offset_right = -6.0
+offset_bottom = 36.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_myomg")
+
+[node name="HudMargin" type="MarginContainer" parent="Root/TopHudBar" unique_id=622892292]
+layout_mode = 2
+theme_override_constants/margin_left = 8
+theme_override_constants/margin_top = 3
+theme_override_constants/margin_right = 8
+theme_override_constants/margin_bottom = 3
+
+[node name="HudRow" type="HBoxContainer" parent="Root/TopHudBar/HudMargin" unique_id=1558798857]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StatsLabel" type="Label" parent="Root/TopHudBar/HudMargin/HudRow" unique_id=2120000110]
+layout_mode = 2
+theme_override_font_sizes/font_size = 11
+
+[node name="QuestLabel" type="Label" parent="Root/TopHudBar/HudMargin/HudRow" unique_id=508139772]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.88, 0.45, 1)
+theme_override_font_sizes/font_size = 11
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="TouchButton" type="Button" parent="Root/TopHudBar/HudMargin/HudRow" unique_id=1003517735]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 11
+text = "触控:关"
+
+[node name="MenuButton" type="Button" parent="Root/TopHudBar/HudMargin/HudRow" unique_id=683967531]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 11
+text = "菜单 (C)"
+
+[node name="ToastPanel" type="PanelContainer" parent="Root" unique_id=1547461456]
+layout_mode = 0
+anchor_right = 1.0
+offset_left = 64.0
+offset_top = 42.0
+offset_right = -64.0
+offset_bottom = 70.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_3lk1q")
+
+[node name="ToastMargin" type="MarginContainer" parent="Root/ToastPanel" unique_id=1975171189]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 4
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 4
+
+[node name="ToastLabel" type="Label" parent="Root/ToastPanel/ToastMargin" unique_id=1237035943]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="TitleBackdrop" type="ColorRect" parent="Root" unique_id=1654361743]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.05, 0.07, 0.12, 1)
+
+[node name="TitleOverlay" type="PanelContainer" parent="Root" unique_id=749943032]
+custom_minimum_size = Vector2(320, 224)
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -114.0
+offset_right = 160.0
+offset_bottom = 114.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_ytyol")
+
+[node name="TitleMargin" type="MarginContainer" parent="Root/TitleOverlay" unique_id=1804939052]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 14
+
+[node name="TitleVBox" type="VBoxContainer" parent="Root/TitleOverlay/TitleMargin" unique_id=686108119]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="TitleHeading" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=305342750]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.9, 0.42, 1)
+theme_override_font_sizes/font_size = 22
+text = "雾灯村与回声矿洞"
+horizontal_alignment = 1
+
+[node name="TitleSubtitle" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1437105638]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "模块化 2D RPG 示例沙盒 · 俯视/横版探索 + 弹幕/对决双战斗 + 存读档"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="LicenseTabsRow" type="GridContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924836]
+visible = false
+layout_mode = 2
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 4
+columns = 4
+
+[node name="TabProjectBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924837]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "项目与源码"
+
+[node name="TabTermsBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924838]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "附加条款"
+
+[node name="TabAssetsBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924839]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "署名与素材"
+
+[node name="TabGodotBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924840]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "Godot与第三方"
+
+[node name="TitleStatusScroll" type="ScrollContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924831]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+
+[node name="TitleStatus" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox/TitleStatusScroll" unique_id=212986881]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_colors/font_color = Color(1, 0.72, 0.55, 1)
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 0
+autowrap_mode = 3
+
+[node name="TitleScrollHint" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924832]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.76, 0.88, 0.92)
+theme_override_font_sizes/font_size = 10
+text = "说明较长：按 ←/→、PgUp/PgDn、滚轮或拖动查看完整内容"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="StartButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=892489983]
+layout_mode = 2
+focus_mode = 0
+text = "▶ 开始新冒险"
+
+[node name="LoadButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=2110593315]
+layout_mode = 2
+focus_mode = 0
+text = "   读取存档（slot_1）"
+
+[node name="LicensesButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924841]
+layout_mode = 2
+focus_mode = 0
+text = "   许可与声明"
+
+[node name="LicenseNavRow" type="HBoxContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924842]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PrevPageBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924843]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "◀ 上页"
+
+[node name="PageInfoLabel" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924844]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.86, 0.9, 0.98, 1)
+theme_override_font_sizes/font_size = 10
+text = "1 / 1"
+horizontal_alignment = 1
+clip_text = true
+
+[node name="NextPageBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924845]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "下页 ▶"
+
+[node name="BackTitleBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924846]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "返回 (X)"
+
+[node name="SafeModeButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924833]
+visible = false
+layout_mode = 2
+focus_mode = 0
+text = "▶ 以纯第一方安全模式启动（跳过全部玩家包·只读试玩）"
+
+[node name="TitleHint" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1030950551]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 11
+text = "操作：方向键/WASD 移动 · Z/Enter 交互与确认 · X 取消/逃跑 · C/Esc 菜单"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="DefeatBackdrop" type="ColorRect" parent="Root" unique_id=1887727408]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.06, 0.02, 0.03, 0.7)
+
+[node name="DefeatOverlay" type="PanelContainer" parent="Root" unique_id=459403461]
+custom_minimum_size = Vector2(320, 192)
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -96.0
+offset_right = 160.0
+offset_bottom = 96.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_xdqfb")
+
+[node name="DefeatMargin" type="MarginContainer" parent="Root/DefeatOverlay" unique_id=1577994363]
+layout_mode = 2
+theme_override_constants/margin_left = 18
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 18
+theme_override_constants/margin_bottom = 14
+
+[node name="DefeatVBox" type="VBoxContainer" parent="Root/DefeatOverlay/DefeatMargin" unique_id=289696444]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="DefeatHeading" type="Label" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox" unique_id=1701085654]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.55, 0.55, 1)
+theme_override_font_sizes/font_size = 20
+text = "旅途受挫"
+horizontal_alignment = 1
+
+[node name="DefeatStatusScroll" type="ScrollContainer" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox" unique_id=1510924834]
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+
+[node name="DefeatStatus" type="Label" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox/DefeatStatusScroll" unique_id=1523778921]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_font_sizes/font_size = 12
+horizontal_alignment = 0
+autowrap_mode = 3
+
+[node name="DefeatScrollHint" type="Label" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox" unique_id=1510924835]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.88, 0.72, 0.72, 0.92)
+theme_override_font_sizes/font_size = 10
+text = "说明较长：按 ←/→、PgUp/PgDn、滚轮或拖动查看完整内容"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="RespawnButton" type="Button" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox" unique_id=477909064]
+layout_mode = 2
+focus_mode = 0
+text = "▶ 回到雾灯村满血复活"
+
+[node name="DefeatLoadButton" type="Button" parent="Root/DefeatOverlay/DefeatMargin/DefeatVBox" unique_id=1111580142]
+layout_mode = 2
+focus_mode = 0
+text = "   读取上次存档（slot_1）"
