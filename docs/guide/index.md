@@ -6,8 +6,8 @@ hero:
   text: 星织 · 模块化 RPG 引擎底座
   tagline: 面向 Godot 4.8 Standard 的标准插件包。游戏自己掌握主场景、切场与节奏，内置模块直接使用 Godot 原生机制，首版完整覆盖 2D 像素探索、弹幕回合战斗、默认可复用 UI 与玩家纯数据内容包。
   image:
-    src: /favicon.svg
-    alt: Starweave
+    src: /brand/logo.png
+    alt: Starweave · 星织，蓝色方框与青色菱框交织，中央是一颗四角星
   actions:
     - theme: brand
       text: 五分钟快速开始

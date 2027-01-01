@@ -186,7 +186,8 @@ export default defineConfig({
   },
 
   head: [
-    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+    ['link', { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/brand/icon-32.png' }],
+    ['link', { rel: 'apple-touch-icon', sizes: '180x180', href: '/brand/icon-180.png' }],
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { name: 'twitter:card', content: 'summary' }],
   ],
@@ -194,10 +195,10 @@ export default defineConfig({
   transformHead({ head, pageData, title, description, siteConfig }) {
     const base = siteConfig.site.base || '/'
     if (base !== '/') {
-      const scopedFavicon = `${base.endsWith('/') ? base : `${base}/`}favicon.svg`
       for (const tag of head) {
-        if (tag[0] === 'link' && tag[1]?.rel === 'icon' && tag[1]?.href === '/favicon.svg') {
-          tag[1].href = scopedFavicon
+        const href = tag[1]?.href
+        if (tag[0] === 'link' && typeof href === 'string' && href.startsWith('/brand/')) {
+          tag[1].href = `${base.endsWith('/') ? base : `${base}/`}${href.slice(1)}`
         }
       }
     }
@@ -266,7 +267,7 @@ export default defineConfig({
         },
         transformIndexHtml(_, ctx) {
           // 开发服务器先返回空白模板，避免浏览器在客户端挂载前请求不存在的 favicon.ico。
-          if (ctx.server) return [{ tag: 'link', attrs: { rel: 'icon', href: '/favicon.svg' } }]
+          if (ctx.server) return [{ tag: 'link', attrs: { rel: 'icon', href: '/brand/icon-32.png' } }]
         },
         resolveId(source, importer, options) {
           if (
@@ -363,7 +364,7 @@ export default defineConfig({
   },
 
   themeConfig: {
-    logo: '/favicon.svg',
+    logo: '/brand/logo.png',
     siteTitle: 'Starweave · 星织',
     socialLinks: [
       {

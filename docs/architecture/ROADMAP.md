@@ -4,7 +4,7 @@
 
 ## 当前唯一小步 · 品牌标识与网页预览流水线（实施与公开预览部署已授权，待完成）
 
-Step 0 至 Step 5 与首版发布前 **批 P1、批 P2、批 P3a、批 P3b、批 P3c（批 P3 整体及 P1–P3 全部仓库内工程工作）均已正式验收通过**（锁定决定见 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) §6）。维护者于 2027-01-01 追加并确认 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)：新绘透明「双方织星」品牌母版并接入 README、文档站与网页预览；交付 `https://starweave.cbnv.me/` 品牌落地页和 `/game/` 可玩沙盒，允许按功能提交、双端普通推送、配置 GitHub Pages/变量并执行首次公开部署。本小步完成实现、独立复审与真实公网验证后停在 `待确认`，由维护者签收后再恢复阶段 C 外部发布步骤。
+Step 0 至 Step 5 与首版发布前 **批 P1、批 P2、批 P3a、批 P3b、批 P3c（批 P3 整体及 P1–P3 全部仓库内工程工作）均已正式验收通过**（锁定决定见 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) §6）。维护者于 2027-01-01 追加并确认 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)：新绘「双方织星」透明母版（B 方案「折叠织带」）并接入 README、文档站与网页预览；交付 `https://starweave.cbnv.me/` 品牌落地页和 `/game/` 可玩沙盒，允许按功能提交、双端普通推送、配置 GitHub Pages/变量并执行首次公开部署。本小步完成实现、独立复审与真实公网验证后停在 `待确认`，由维护者签收后再恢复阶段 C 外部发布步骤。
 
 ### 验收条件与不变边界
 
@@ -292,7 +292,7 @@ Step 5C 在 L4 `samples/sandbox/` 交付中性原创 2D RPG 示例沙盒（「�
 | 首版发布前 · 批 P1 混编验证 | 已验收 | 按 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) 完成 L3 `DamageFormulaPolicy` + L0 `SaveStorageContract` 双 Rust (`gdext`) 扩展点、类型化字典输入签名预检加固、双向存档互操作、逐场切换与移除扩展纯脚本回退，已正式验收 |
 | 首版发布前 · 批 P2 候选插件包 | 已验收 | 已完成 `0.1.0` 确定性候选插件发布包 `starweave-addon-0.1.0.zip`（`SHA-256 = 249c60e8...`）、源码一致性校验、双语发行说明、三种安装方式与干净/已有工程及真实图形编辑器交付验证，已正式验收 |
 | 首版发布前 · 批 P3 跨平台与收口 | 已验收 | 批 P3 按 `P3a → P3b → P3c` 分三批推进并**整体正式验收通过**：**批 P3a 已验收**（P2 基线溯源、四端原生导出、编辑器隔离与 8 份许可核查及四端图形预验）；**批 P3b 已验收**（Linux/Windows 11 VM/macOS Sequoia VM/Android 14 模拟器完整标准路线、跨进程存读档、持键/持摇杆失焦与后台恢复补验、原生 `420 → 560 → 420 DPI` 补验、虚拟触控替换与同源临时 `orientation=6` 旋转/刘海安全区均已通过）；**批 P3c 已验收**（完成发行身份定稿、沙盒离线许可视图与 Android 官方模板额外组件声明含逐字 LLVM 例外/ThreeTenBP BSD-3-Clause/Boost 1.0/`kotlinx.coroutines 1.6.4` NOTICE、无密钥四端沙盒导出、三端桌面冒烟、正式 Release APK ECDSA P-256 v2+v3 签名、ARM64 物理真机 Android 16 全链路及维护者人工签收与发布准备归档，Linux 实体手柄与 macOS 实体音频/Apple Silicon 留作公开硬件待验边界，详见 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) §6） |
-| 品牌与网页预览准备 · 标识与 Web 试玩站 | 进行中（已授权实施与首次预览部署） | 按 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md) 交付透明「双方织星」母版与派生落位、`game/` 单线程 Web 沙盒、OFL 中文子集、手动构建/验收/部署/公网复核流水线；不改冻结原生交付，完成后置 `待确认` 交由维护者签收 |
+| 品牌与网页预览准备 · 标识与 Web 试玩站 | 进行中（已授权实施与首次预览部署） | 按 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md) 交付「双方织星」折叠织带母版与派生落位、`game/` 单线程 Web 沙盒、OFL 中文子集、手动构建/验收/部署/公网复核流水线；不改冻结原生交付，完成后置 `待确认` 交由维护者签收 |
 | 阶段 C · 首版 `0.1.0` 外部发布 | 准备已验收；执行待授权 | 仓库内工程与发布准备已全部验收，整理后的 Git 提交已推送到双端；尚未执行 `v0.1.0` 打标、GitHub Release 公开、中央文档站上线或 CI 正式签名接入，等待维护者对实际执行范围的明确授权 |
 | 远期 | 待讨论 | 代码插件与 Mod、复杂任务编排、3D 世界。首版只记接入位置，不创建实现或空壳 |
 
