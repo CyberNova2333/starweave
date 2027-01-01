@@ -41,6 +41,113 @@ class StubCameraDriver:
 			on_step_cb.call(delta)
 
 
+class StubDialogueDriver:
+	extends RefCounted
+
+	var cancel_count: int = 0
+	var mode: String = "normal"
+	var service_ref: DialogueService = null
+	var last_quest_stages_read_only: bool = false
+
+	func start_session(
+		dlg_id: String,
+		cue: String,
+		staging: WorldState,
+		catalog: ActionCatalog,
+		quest_stages: Dictionary
+	) -> Dictionary:
+		last_quest_stages_read_only = quest_stages.is_read_only()
+		if mode == "zero_err":
+			return {"ok": false, "error": 0}
+		if mode == "str_err":
+			return {"ok": false, "error": "boom"}
+		if mode == "null_err":
+			return {"ok": false, "error": null}
+		if mode == "bad_line":
+			return {"ok": true, "line": null}
+		if mode == "bad_line_exit_tree":
+			if service_ref != null and service_ref.get_parent() != null:
+				service_ref.get_parent().remove_child(service_ref)
+			return {"ok": true, "ended": false, "line": null}
+		if mode == "mutating_fail":
+			# 外部驱动改动了 staging 但最终返回失败，权威 WorldState 必须零半提交
+			if staging != null and catalog != null:
+				catalog.execute("add_item", {"item": "base:gold", "count": 77}, staging)
+			return {"ok": false, "error": ERR_CANT_OPEN}
+		if mode == "mutating_ok":
+			var dirty := false
+			if staging != null and catalog != null:
+				var err := catalog.execute("add_item", {"item": "base:gold", "count": 10}, staging)
+				if err != OK:
+					return {"ok": false, "error": err}
+				dirty = true
+			var mline := DialogueLineView.new()
+			mline.line_id = cue
+			mline.speaker = "Adapter"
+			mline.text = "%s:%s" % [dlg_id, cue]
+			return {"ok": true, "ended": false, "dirty": dirty, "line": mline}
+		var line := DialogueLineView.new()
+		line.line_id = cue
+		line.speaker = "Adapter"
+		line.text = "%s:%s" % [dlg_id, cue]
+		return {"ok": true, "ended": false, "dirty": false, "line": line}
+
+	func advance_session(
+		_choice: int,
+		staging: WorldState,
+		catalog: ActionCatalog,
+		quest_stages: Dictionary
+	) -> Dictionary:
+		last_quest_stages_read_only = quest_stages.is_read_only()
+		if mode == "advance_fail":
+			if staging != null and catalog != null:
+				catalog.execute("add_item", {"item": "base:gold", "count": 88}, staging)
+			return {"ok": false, "error": ERR_INVALID_DATA}
+		if mode == "advance_exit_before_commit":
+			if staging != null and catalog != null:
+				catalog.execute("add_item", {"item": "base:gold", "count": 66}, staging)
+			if service_ref != null and service_ref.get_parent() != null:
+				service_ref.get_parent().remove_child(service_ref)
+			var line_pre := DialogueLineView.new()
+			line_pre.line_id = "next"
+			line_pre.text = "不应提交"
+			return {"ok": true, "ended": false, "dirty": true, "line": line_pre}
+		if mode == "advance_mutating_ok":
+			var dirty := false
+			if staging != null and catalog != null:
+				var err := catalog.execute("add_item", {"item": "base:gold", "count": 15}, staging)
+				if err != OK:
+					return {"ok": false, "error": err}
+				dirty = true
+			var next_line := DialogueLineView.new()
+			next_line.line_id = "next"
+			next_line.speaker = "Adapter"
+			next_line.text = "推进后下一行"
+			return {"ok": true, "ended": false, "dirty": dirty, "line": next_line}
+		if mode == "advance_bad_line":
+			return {"ok": true, "ended": false, "dirty": false, "line": null}
+		return {"ok": true, "ended": true, "dirty": false, "line": null}
+
+	func cancel_session() -> void:
+		cancel_count += 1
+		if service_ref != null:
+			# 企图在 cancel_session 中同步重入 cancel_dialogue，不得导致栈溢出
+			service_ref.cancel_dialogue()
+
+
+class IncompleteDialogueDriver:
+	extends RefCounted
+
+	var cancel_count: int = 0
+
+	func start_session(dlg_id: String, cue: String, _s: WorldState, _c: ActionCatalog, _q: Dictionary) -> Dictionary:
+		var line := DialogueLineView.new()
+		line.line_id = cue
+		line.text = dlg_id
+		return {"ok": true, "ended": false, "dirty": false, "line": line}
+
+	func cancel_session() -> void:
+		cancel_count += 1
 
 
 var _stage: Node2D = null
@@ -283,3 +390,395 @@ func test_camera_driver_set_assembly_switching_and_guards() -> void:
 	stub.on_bounds_cb = Callable()
 
 
+func test_default_dialogue_standalone_commit_boundary_and_assembly_cutoff() -> void:
+	var pack_res := _load_dialogue_fixture()
+	assert_true(pack_res.ok)
+	var world := WorldState.new()
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	var focus := FocusStackService.new()
+	var dlg := DialogueService.new()
+	_stage.add_child(focus)
+	_stage.add_child(dlg)
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, null, focus), OK)
+
+	# 1. 不装配候选清单时，内置 L1 DeclarativeDialogueDriver 直接工作并协调焦点栈
+	assert_true(dlg.get_active_driver() is DeclarativeDialogueDriver)
+	assert_error_code(dlg.start_dialogue("base:guard", "start"), OK)
+	assert_eq(focus.get_active_context(), &"dialogue")
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, null, focus), ERR_BUSY)
+	assert_error_code(dlg.advance(0), ERR_UNAUTHORIZED)
+	assert_error_code(dlg.advance(1), OK)
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+
+	# 2. 完成默认对话后候选范围即固定：即使离树重挂，尝试首次 bind_driver_set 仍必须返回 ERR_ALREADY_IN_USE
+	var late_dlg_set := ImplementationSet.new(DeclarativeDialogueDriver.new(pack_res.registry))
+	assert_error_code(late_dlg_set.add(&"stub", StubDialogueDriver.new()), OK)
+	assert_error_code(_host.start([late_dlg_set]), OK)
+	assert_error_code(dlg.bind_driver_set(late_dlg_set, &"stub"), ERR_ALREADY_IN_USE, "使用默认对话后不得再引入新候选清单")
+	_stage.remove_child(dlg)
+	_stage.add_child(dlg)
+	assert_error_code(dlg.bind_driver_set(late_dlg_set), ERR_ALREADY_IN_USE, "离树重挂后仍不得开放候选清单装配")
+
+	# 3. 交易推进提交 + WorldState 信号重入锁 + 焦点栈满拒启 + 瞬时结束信号顺序 + dialogue_started 内 advance 防重发
+	assert_error_code(world.add_item("base:pass", 1), OK)
+	var reentry_err := [OK]
+	world.inventory_changed.connect(
+		func(_item: String, _cnt: int) -> void: reentry_err[0] = dlg.advance(0),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.start_dialogue("base:guard", "start"), OK)
+	assert_error_code(dlg.advance(0), OK)
+	assert_error_code(reentry_err[0] as Error, ERR_BUSY)
+	assert_eq(world.get_item_count("base:pass"), 0)
+	assert_eq(world.get_flag("gate_open"), true)
+	assert_eq(dlg.get_current_line().text, "放行！")
+	assert_error_code(dlg.advance(), OK)
+	assert_false(dlg.is_active())
+
+	var fill_tokens: Array[int] = []
+	for _i in range(FocusStackService.MAX_STACK_DEPTH):
+		fill_tokens.append(focus.push_context(&"menu"))
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), ERR_OUT_OF_MEMORY)
+	assert_false(dlg.is_active())
+	for tok in fill_tokens:
+		assert_error_code(focus.pop_token(tok), OK)
+
+	var instant_log: Array[String] = []
+	var nested_start_err := [OK]
+	var on_inst_start := func(did: String, _cue: String) -> void:
+		instant_log.append("start:" + did)
+		if did == "base:instant":
+			nested_start_err[0] = dlg.start_dialogue("base:auto_skip", "start")
+	var on_inst_end := func(did: String) -> void: instant_log.append("end:" + did)
+	dlg.dialogue_started.connect(on_inst_start)
+	dlg.dialogue_ended.connect(on_inst_end)
+	assert_error_code(dlg.start_dialogue("base:instant", "start"), OK)
+	assert_error_code(nested_start_err[0] as Error, ERR_BUSY)
+	assert_eq(instant_log, ["start:base:instant", "end:base:instant"])
+	dlg.dialogue_started.disconnect(on_inst_start)
+	dlg.dialogue_ended.disconnect(on_inst_end)
+
+	var seen_lines: Array[String] = []
+	var on_line := func(l: DialogueLineView) -> void: seen_lines.append(l.text)
+	dlg.line_presented.connect(on_line)
+	dlg.dialogue_started.connect(func(_did: String, _cue: String) -> void: dlg.advance(), CONNECT_ONE_SHOT)
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), OK)
+	assert_eq(seen_lines, ["L2"])
+	assert_error_code(dlg.advance(), OK)
+	dlg.line_presented.disconnect(on_line)
+
+	# 4. 提交前中断（焦点压栈期间离树）-> 返回 ERR_UNAVAILABLE 且 WorldState 零半提交
+	var apple_before := world.get_item_count("base:apple")
+	focus.active_context_changed.connect(
+		func(_p: StringName, c: StringName) -> void:
+			if c == &"dialogue" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.start_dialogue("base:enter_apple", "start"), ERR_UNAVAILABLE)
+	assert_eq(world.get_item_count("base:apple"), apple_before, "提交前中断时入口奖励必须零半提交")
+	assert_eq(focus.get_active_context(), &"gameplay")
+	_stage.add_child(dlg)
+
+	# 焦点回调写入 WorldState 时基于最新状态复演防 Lost-Update
+	focus.active_context_changed.connect(
+		func(_p: StringName, c: StringName) -> void:
+			if c == &"dialogue":
+				world.set_flag("ui_locked_by_focus", true),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.start_dialogue("base:enter_apple", "start"), OK)
+	assert_eq(world.get_flag("ui_locked_by_focus"), true)
+	assert_eq(world.get_item_count("base:apple"), apple_before + 1)
+	dlg.cancel_dialogue()
+
+	# 5. 场景 A（默认驱动 start_dialogue 提交后表现层离树）：
+	# 苹果已只增加一次，start_dialogue 必须返回 OK 反映领域已提交，同时清理会话、归还焦点、不发失效行
+	var apple_a_before := world.get_item_count("base:apple")
+	var start_a_signals: Array[String] = []
+	var on_sa_start := func(did: String, _cue: String) -> void: start_a_signals.append("start:" + did)
+	var on_sa_line := func(_l: DialogueLineView) -> void: start_a_signals.append("line")
+	var on_sa_end := func(did: String) -> void: start_a_signals.append("end:" + did)
+	dlg.dialogue_started.connect(on_sa_start)
+	dlg.line_presented.connect(on_sa_line)
+	dlg.dialogue_ended.connect(on_sa_end)
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:apple" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.start_dialogue("base:enter_apple", "start"), OK, "领域提交成功后表现层离树仍须返回 OK")
+	assert_eq(world.get_item_count("base:apple"), apple_a_before + 1, "进入奖励只生效一次且不被撤销")
+	assert_false(dlg.is_active(), "表现层离树后会话应已结束")
+	assert_eq(dlg.get_current_line(), null)
+	assert_eq(focus.get_active_context(), &"gameplay", "焦点必须正确归还")
+	assert_eq(start_a_signals, [], "未曾发出 dialogue_started 时不得发射失效行或孤立结束信号")
+	dlg.dialogue_started.disconnect(on_sa_start)
+	dlg.line_presented.disconnect(on_sa_line)
+	dlg.dialogue_ended.disconnect(on_sa_end)
+	_stage.add_child(dlg)
+
+	# 6. 场景 B（默认驱动 advance 提交后表现层离树）：
+	# 交出一个苹果已生效，advance 必须返回 OK、只扣一次、归还焦点、发一次 dialogue_ended 且不发失效行
+	var apple_b_before := world.get_item_count("base:apple")
+	assert_true(apple_b_before >= 1)
+	var adv_b_presented := [0]
+	var adv_b_ended := [0]
+	var on_bp := func(_l: DialogueLineView) -> void: adv_b_presented[0] = int(adv_b_presented[0]) + 1
+	var on_be := func(_d: String) -> void: adv_b_ended[0] = int(adv_b_ended[0]) + 1
+	dlg.line_presented.connect(on_bp)
+	dlg.dialogue_ended.connect(on_be)
+	assert_error_code(dlg.start_dialogue("base:trade_apple", "start"), OK)
+	adv_b_presented[0] = 0
+	adv_b_ended[0] = 0
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:apple" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.advance(0), OK, "推进领域提交成功后表现层离树仍须返回 OK")
+	assert_eq(world.get_item_count("base:apple"), apple_b_before - 1, "消耗苹果必须准确生效且只扣一次")
+	assert_false(dlg.is_active())
+	assert_eq(dlg.get_current_line(), null)
+	assert_eq(int(adv_b_presented[0]), 0, "表现层中断后不得展示失效的下一行")
+	assert_eq(int(adv_b_ended[0]), 1, "已开始会话在表现层中断后必须补发一次 dialogue_ended")
+	assert_eq(focus.get_active_context(), &"gameplay")
+	dlg.line_presented.disconnect(on_bp)
+	dlg.dialogue_ended.disconnect(on_be)
+	_stage.add_child(dlg)
+
+
+func test_dialogue_driver_set_assembly_unified_staging_and_commit_boundary() -> void:
+	var pack_res := _load_dialogue_fixture()
+	assert_true(pack_res.ok)
+	var world := WorldState.new()
+	var catalog := ActionCatalog.new()
+	assert_error_code(catalog.register_builtin_actions(), OK)
+	var quests := QuestRunner.new(world, catalog)
+	var focus := FocusStackService.new()
+	var dlg := DialogueService.new()
+	_stage.add_child(focus)
+	_stage.add_child(dlg)
+
+	# 1. configure 属于装配接线不提前锁死；未锁定候选清单被拒绝且不锁死；锁定后一次性绑定成功
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, quests, focus), OK)
+	var decl_driver := DeclarativeDialogueDriver.new(pack_res.registry)
+	var stub_drv := StubDialogueDriver.new()
+	stub_drv.service_ref = dlg
+	var incomplete_drv := IncompleteDialogueDriver.new()
+	var dlg_drivers := ImplementationSet.new(decl_driver)
+	assert_error_code(dlg_drivers.add(&"gdm_stub", stub_drv), OK)
+	assert_error_code(dlg_drivers.add(&"incomplete", incomplete_drv), OK)
+	assert_error_code(dlg.bind_driver_set(dlg_drivers, &"gdm_stub"), ERR_DOES_NOT_EXIST, "未锁定的清单不可用于装配")
+	assert_error_code(_host.start([dlg_drivers]), OK)
+	assert_error_code(dlg.bind_driver_set(dlg_drivers, &"gdm_stub"), OK)
+	assert_eq(dlg.get_active_driver(), stub_drv)
+
+	# 2. 禁止重复绑定另一份清单；独立实例仍可正常装配互不影响
+	var other_host := EngineHost.new()
+	_stage.add_child(other_host)
+	var other_dlg_set := ImplementationSet.new(DeclarativeDialogueDriver.new(pack_res.registry))
+	assert_error_code(other_host.start([other_dlg_set]), OK)
+	assert_error_code(dlg.bind_driver_set(other_dlg_set), ERR_ALREADY_IN_USE)
+	assert_eq(dlg.get_active_driver(), stub_drv)
+
+	var isolated_dlg := DialogueService.new()
+	_stage.add_child(isolated_dlg)
+	assert_error_code(isolated_dlg.bind_driver_set(other_dlg_set), OK, "独立服务实例应可独立完成装配")
+
+	# 3. 外部驱动提交前失败路径：非法 error、staging 写入后失败、畸形行、推进前离树均不污染权威 WorldState
+	var gold_cur := world.get_item_count("base:gold")
+	for m in ["zero_err", "str_err", "null_err"]:
+		stub_drv.mode = m
+		assert_ne(dlg.start_dialogue("x", "y"), OK)
+	assert_true(stub_drv.last_quest_stages_read_only, "配置 QuestRunner 时驱动须收到原生只读任务阶段快照")
+	stub_drv.mode = "mutating_fail"
+	assert_error_code(dlg.start_dialogue("x", "y"), ERR_CANT_OPEN)
+	assert_eq(world.get_item_count("base:gold"), gold_cur, "外部驱动启动失败时 staging 必须整步丢弃")
+	stub_drv.mode = "bad_line"
+	assert_error_code(dlg.start_dialogue("x", "y"), ERR_INVALID_DATA)
+	assert_eq(stub_drv.cancel_count, 1)
+
+	stub_drv.mode = "bad_line_exit_tree"
+	assert_error_code(dlg.start_dialogue("x", "y"), ERR_UNAVAILABLE)
+	assert_eq(stub_drv.cancel_count, 2)
+	_stage.add_child(dlg)
+
+	# 未配置 QuestRunner 时驱动同样收到只读空任务阶段快照
+	assert_error_code(dlg.configure(pack_res.registry, world, catalog, null, focus), OK)
+	stub_drv.mode = "mutating_ok"
+	assert_error_code(dlg.start_dialogue("custom_script", "intro"), OK)
+	assert_true(stub_drv.last_quest_stages_read_only, "未配置 QuestRunner 时驱动仍须收到只读空快照")
+	assert_eq(world.get_item_count("base:gold"), gold_cur + 10)
+	assert_eq(dlg.get_current_line().speaker, "Adapter")
+	assert_error_code(dlg.select_driver(), ERR_BUSY, "对话进行中禁止切换驱动")
+
+	stub_drv.mode = "advance_fail"
+	assert_error_code(dlg.advance(), ERR_INVALID_DATA)
+	assert_eq(world.get_item_count("base:gold"), gold_cur + 10, "外部驱动推进失败必须丢弃 staging")
+	assert_true(dlg.is_active())
+
+	# 外部驱动推进提交前离树 -> 返回 ERR_UNAVAILABLE 且 staging 丢弃
+	stub_drv.mode = "advance_exit_before_commit"
+	assert_error_code(dlg.advance(), ERR_UNAVAILABLE)
+	assert_eq(world.get_item_count("base:gold"), gold_cur + 10, "提交前离树必须丢弃 staging 零半提交")
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+	_stage.add_child(dlg)
+
+	# 4. 外部驱动同样严格遵循领域提交分界线：start_dialogue / advance 提交后离树均返回 OK、取消驱动并归还焦点
+	var gold_ext_a := world.get_item_count("base:gold")
+	var cancel_before_a := stub_drv.cancel_count
+	stub_drv.mode = "mutating_ok"
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:gold" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.start_dialogue("custom_script", "a"), OK, "外部驱动 start 提交后离树仍须返回 OK")
+	assert_eq(world.get_item_count("base:gold"), gold_ext_a + 10)
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+	assert_eq(stub_drv.cancel_count, cancel_before_a + 1)
+	_stage.add_child(dlg)
+
+	stub_drv.mode = "normal"
+	assert_error_code(dlg.start_dialogue("custom_script", "b"), OK)
+	var gold_ext_b := world.get_item_count("base:gold")
+	var cancel_before_b := stub_drv.cancel_count
+	var ext_b_presented := [0]
+	var ext_b_ended := [0]
+	var on_ep := func(_l: DialogueLineView) -> void: ext_b_presented[0] = int(ext_b_presented[0]) + 1
+	var on_ee := func(_d: String) -> void: ext_b_ended[0] = int(ext_b_ended[0]) + 1
+	dlg.line_presented.connect(on_ep)
+	dlg.dialogue_ended.connect(on_ee)
+	stub_drv.mode = "advance_mutating_ok"
+	world.inventory_changed.connect(
+		func(item_id: String, _cnt: int) -> void:
+			if item_id == "base:gold" and dlg.get_parent() == _stage:
+				_stage.remove_child(dlg),
+		CONNECT_ONE_SHOT
+	)
+	assert_error_code(dlg.advance(), OK, "外部驱动 advance 提交后离树仍须返回 OK")
+	assert_eq(world.get_item_count("base:gold"), gold_ext_b + 15)
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+	assert_eq(stub_drv.cancel_count, cancel_before_b + 1)
+	assert_eq(int(ext_b_presented[0]), 0)
+	assert_eq(int(ext_b_ended[0]), 1)
+	dlg.line_presented.disconnect(on_ep)
+	dlg.dialogue_ended.disconnect(on_ee)
+	_stage.add_child(dlg)
+
+	# 外部驱动 advance 畸形成功载荷（ok=true 但 line=null）中止失步会话并归还焦点
+	stub_drv.mode = "normal"
+	assert_error_code(dlg.start_dialogue("custom_script", "c"), OK)
+	var bad_end_log: Array[String] = []
+	var on_bad_end := func(did: String) -> void: bad_end_log.append(did)
+	var cancel_before_bad := stub_drv.cancel_count
+	dlg.dialogue_ended.connect(on_bad_end)
+	stub_drv.mode = "advance_bad_line"
+	assert_error_code(dlg.advance(), ERR_INVALID_DATA)
+	assert_false(dlg.is_active())
+	assert_eq(focus.get_active_context(), &"gameplay")
+	assert_eq(stub_drv.cancel_count, cancel_before_bad + 1)
+	assert_eq(bad_end_log, ["custom_script"])
+	dlg.dialogue_ended.disconnect(on_bad_end)
+	stub_drv.mode = "normal"
+
+	# 5. 同清单内切换不完整驱动与默认 DeclarativeDialogueDriver 正常工作
+	assert_error_code(dlg.select_driver(&"unknown"), ERR_DOES_NOT_EXIST)
+	assert_error_code(dlg.select_driver(&"incomplete"), OK)
+	assert_error_code(dlg.start_dialogue("x", "y"), OK)
+	assert_error_code(dlg.advance(), ERR_UNAVAILABLE)
+	assert_eq(incomplete_drv.cancel_count, 1)
+
+	assert_error_code(dlg.select_driver(), OK)
+	assert_eq(dlg.get_active_driver(), decl_driver)
+	assert_error_code(dlg.start_dialogue("base:auto_skip", "start"), OK)
+	assert_eq(dlg.get_current_line().text, "L1")
+	dlg.cancel_dialogue()
+
+
+func _load_dialogue_fixture() -> PackLoadResult:
+	var base_defs := {
+		"dialogues": {
+			"base:guard": {
+				"id": "base:guard",
+				"nodes": {
+					"start": {
+						"speaker": "守卫",
+						"text": "出示通行证。",
+						"choices": [
+							{
+								"text": "出示通行证",
+								"next": "granted",
+								"condition": {"type": "item_at_least", "item": "base:pass", "count": 1},
+								"actions": [
+									{"action": "remove_item", "params": {"item": "base:pass", "count": 1}},
+									{"action": "set_flag", "params": {"flag": "gate_open", "value": true}},
+								],
+							},
+							{"text": "离开", "next": "END"},
+						],
+					},
+					"granted": {"speaker": "守卫", "text": "放行！", "next": "END"},
+				},
+			},
+			"base:instant": {
+				"id": "base:instant",
+				"nodes": {
+					"start": {
+						"type": "branch",
+						"condition": {"type": "flag_exists", "flag": "never"},
+						"then": "END",
+						"else": "END",
+					},
+				},
+			},
+			"base:auto_skip": {
+				"id": "base:auto_skip",
+				"nodes": {
+					"start": {"text": "L1", "next": "second"},
+					"second": {"text": "L2", "next": "END"},
+				},
+			},
+			"base:enter_apple": {
+				"id": "base:enter_apple",
+				"nodes": {
+					"start": {
+						"text": "进场送你一个苹果。",
+						"actions": [
+							{"action": "add_item", "params": {"item": "base:apple", "count": 1}},
+						],
+						"next": "END",
+					},
+				},
+			},
+			"base:trade_apple": {
+				"id": "base:trade_apple",
+				"nodes": {
+					"start": {
+						"text": "愿意交出一个苹果吗？",
+						"choices": [
+							{
+								"text": "交出苹果",
+								"next": "thanks",
+								"condition": {"type": "item_at_least", "item": "base:apple", "count": 1},
+								"actions": [
+									{"action": "remove_item", "params": {"item": "base:apple", "count": 1}},
+								],
+							},
+						],
+					},
+					"thanks": {"text": "多谢！", "next": "END"},
+				},
+			},
+		},
+	}
+	return PackLoader.new().load_packs("0.1.0", base_defs)
