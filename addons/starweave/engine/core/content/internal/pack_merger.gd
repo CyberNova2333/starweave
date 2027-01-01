@@ -262,6 +262,7 @@ static func parse_and_validate_pack(
 		"descriptor": desc,
 		"data": parsed_data,
 		"resources": parsed_resources,
+		"source": source,
 	}
 
 
@@ -291,6 +292,7 @@ static func merge_packs(
 
 	var resources: Dictionary = {}
 	var resource_owners: Dictionary = {}
+	var resource_winners: Dictionary = {}
 	for res_id in base_resources:
 		var rid := String(res_id)
 		if not is_valid_scoped_id(rid):
@@ -361,6 +363,7 @@ static func merge_packs(
 			loaded_datapack_versions[desc.id] = desc.version
 		else:
 			var pres: Dictionary = bundle["resources"]
+			var psrc: RefCounted = bundle.get("source", null) as RefCounted
 			for res_id in pres:
 				var rid := String(res_id)
 				var res_payload: Dictionary = pres[rid]
@@ -377,14 +380,45 @@ static func merge_packs(
 						return _fail("FOREIGN_NAMESPACE_ADD", desc.id, "资源包 %s 只能在自身命名空间新增资源，禁止新增 %s。" % [desc.id, rid])
 					resources[rid] = res_payload.duplicate(true)
 					resource_owners[rid] = desc.id
+				if psrc != null:
+					resource_winners[rid] = {
+						"source": psrc,
+						"asset_path": String(res_payload.get("asset_path", "")),
+						"sha256": String(res_payload.get("sha256", "")),
+					}
 			resourcepacks.append(desc)
 
 		seen_pack_ids[desc.id] = true
 		loaded_all_versions[desc.id] = desc.version
 
 	var fingerprint := compute_datapack_fingerprint(datapacks)
+	# 仅提取最终胜出 resourcepack 条目的去重原始字节（按内容 SHA-256 去重，防止多键别名拷贝放大 DoS），
+	# 合并返回后所有 PackSource 立即脱离作用域释放，不长期驻留被覆盖资源或 datapack JSON 原文。
+	var resource_blobs: Dictionary = {}
+	var resource_blob_keys: Dictionary = {}
+	for rid in resource_winners:
+		var win: Dictionary = resource_winners[rid]
+		var w_src: RefCounted = win["source"] as RefCounted
+		var w_path := String(win["asset_path"])
+		var w_sha := String(win["sha256"])
+		if w_src == null or w_path.is_empty() or w_sha.is_empty():
+			continue
+		if not resource_blobs.has(w_sha):
+			resource_blobs[w_sha] = w_src.read_bytes(w_path)
+		resource_blob_keys[rid] = w_sha
+
 	var registry := ContentRegistry.new()
-	registry._seal_from_merger(entries, owners, resources, resource_owners, datapacks, resourcepacks, fingerprint)
+	registry._seal_from_merger(
+		entries,
+		owners,
+		resources,
+		resource_owners,
+		datapacks,
+		resourcepacks,
+		fingerprint,
+		resource_blobs,
+		resource_blob_keys
+	)
 	return {"ok": true, "registry": registry}
 
 

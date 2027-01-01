@@ -467,6 +467,87 @@ func test_dependency_order_kind_semver_overflow_and_downgrade_are_rejected() -> 
 	assert_true(bad_dep_res.has_code("INVALID_DEPENDENCY_KIND"))
 
 
+func test_get_resource_bytes_dedup_override_immutability_and_zero_source_retention() -> void:
+	var bytes_a := PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02, 0x03, 0x04])
+	var bytes_b := PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E])
+	var bytes_unused := PackedByteArray([0xDE, 0xAD, 0xBE, 0xEF])
+
+	var rp_a := _tmp_root.path_join("rp_bytes_a")
+	_write_text(rp_a.path_join("pack.json"), JSON.stringify({
+		"schema_version": 1,
+		"id": "rp_a",
+		"kind": "resourcepack",
+		"version": "1.0.0",
+		"engine_compat": {"min": "0.1.0"},
+		"overrides": ["base:tileset/village"],
+	}))
+	_write_text(rp_a.path_join("resources.json"), JSON.stringify({
+		"base:tileset/village": "assets/shared.png",
+		"rp_a:alias_1": "assets/shared.png",
+		"rp_a:alias_2": "assets/shared.png",
+	}))
+	DirAccess.make_dir_recursive_absolute(rp_a.path_join("assets"))
+	var fa := FileAccess.open(rp_a.path_join("assets/shared.png"), FileAccess.WRITE)
+	fa.store_buffer(bytes_a)
+	fa.close()
+	var fu := FileAccess.open(rp_a.path_join("assets/unreferenced.png"), FileAccess.WRITE)
+	fu.store_buffer(bytes_unused)
+	fu.close()
+
+	var rp_b_zip := _tmp_root.path_join("rp_bytes_b.zip")
+	_build_zip_bytes(rp_b_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "rp_b",
+			"kind": "resourcepack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"overrides": ["base:tileset/village"],
+		}).to_utf8_buffer(),
+		"resources.json": JSON.stringify({
+			"base:tileset/village": "assets/override.png",
+			"rp_b:banner": "assets/override.png",
+		}).to_utf8_buffer(),
+		"assets/override.png": bytes_b,
+	})
+
+	var base_resources := {
+		"base:tileset/village": {"id": "base:tileset/village", "asset_path": "assets/base_village.png"},
+		"base:unreplaced": {"id": "base:unreplaced", "asset_path": "assets/base_unreplaced.png"},
+	}
+	var loader := PackLoader.new()
+	var res := loader.load_packs(
+		"0.1.0",
+		{},
+		base_resources,
+		PackedStringArray([rp_a, rp_b_zip]),
+		[],
+		["base:tileset/village"]
+	)
+	assert_true(res.ok, "目录与 ZIP 资源包合并应成功：" + str(res.diagnostics))
+	var reg := res.registry
+
+	# 1. 后加载的 ZIP 包胜出覆盖 base:tileset/village，且目录包自有别名仍可读取原字节
+	assert_eq(reg.get_resource_owner("base:tileset/village"), "rp_b")
+	assert_eq(reg.get_resource_bytes("base:tileset/village"), bytes_b, "覆盖后应返回后加载 ZIP 包字节")
+	assert_eq(reg.get_resource_bytes("rp_b:banner"), bytes_b, "同包别名应返回相同字节")
+	assert_eq(reg.get_resource_bytes("rp_a:alias_1"), bytes_a, "未覆盖的自有资源仍可读取目录包字节")
+	assert_eq(reg.get_resource_bytes("rp_a:alias_2"), bytes_a, "同内容别名应可读取目录包字节")
+
+	# 2. 基础未替换条目与不存在 ID 返回空 PackedByteArray
+	assert_eq(reg.get_resource_bytes("base:unreplaced"), PackedByteArray())
+	assert_eq(reg.get_resource_bytes("missing:id"), PackedByteArray())
+
+	# 3. 拷贝不可变性：外部篡改返回字节不得污染 ContentRegistry 内部池
+	var mutated := reg.get_resource_bytes("base:tileset/village")
+	mutated[0] = 0x00
+	assert_eq(reg.get_resource_bytes("base:tileset/village"), bytes_b, "修改返回副本不得污染内部字节池")
+
+	# 4. 仅保留 2 份去重后的最终胜出字节块（bytes_a 与 bytes_b），未引用资产不常驻
+	var internal_blobs: Dictionary = reg.get("_resource_blobs")
+	assert_eq(internal_blobs.size(), 2, "4 个资源 ID 指向 2 份不同内容，内部去重池应严格为 2 块")
+
+
 func _write_text(abs_path: String, content: String) -> void:
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var f := FileAccess.open(abs_path, FileAccess.WRITE)

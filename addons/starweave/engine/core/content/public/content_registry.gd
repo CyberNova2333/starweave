@@ -19,6 +19,8 @@ var _entries_by_category: Dictionary = {}
 var _entry_owners: Dictionary = {}
 var _resource_entries: Dictionary = {}
 var _resource_owners: Dictionary = {}
+var _resource_blobs: Dictionary = {}
+var _resource_blob_keys: Dictionary = {}
 var _datapacks: Array[PackDescriptor] = []
 var _resourcepacks: Array[PackDescriptor] = []
 var _datapack_fingerprint: String = ""
@@ -38,7 +40,9 @@ func _seal_from_merger(
 	resource_owners: Dictionary,
 	datapacks: Array[PackDescriptor],
 	resourcepacks: Array[PackDescriptor],
-	fingerprint: String
+	fingerprint: String,
+	resource_blobs: Dictionary = {},
+	resource_blob_keys: Dictionary = {}
 ) -> void:
 	if _sealed:
 		return
@@ -52,6 +56,16 @@ func _seal_from_merger(
 	for res_id in resources:
 		_resource_entries[res_id] = _deep_clone(resources[res_id])
 	_resource_owners = resource_owners.duplicate()
+	_resource_blobs.clear()
+	for blob_key in resource_blobs:
+		var raw: Variant = resource_blobs[blob_key]
+		if raw is PackedByteArray:
+			_resource_blobs[String(blob_key)] = (raw as PackedByteArray).duplicate()
+	_resource_blob_keys.clear()
+	for rid in resource_blob_keys:
+		var bk := String(resource_blob_keys[rid])
+		if _resource_blobs.has(bk):
+			_resource_blob_keys[String(rid)] = bk
 	_datapacks.clear()
 	for desc in datapacks:
 		_datapacks.append(desc.clone())
@@ -112,6 +126,17 @@ func get_resource(resource_id: String) -> Dictionary:
 
 func get_resource_owner(resource_id: String) -> String:
 	return String(_resource_owners.get(resource_id, ""))
+
+
+## 只读查询最终生效的玩家 resourcepack 静态表现资源原始字节副本（ADR-0011 / ADR-0015）。
+## 仅保留合并后最终胜出的去重字节池，不持有 PackSource 引用，不依赖场景树或具体媒体资源类型；缺失返回空 PackedByteArray。
+func get_resource_bytes(resource_id: String) -> PackedByteArray:
+	if not _resource_blob_keys.has(resource_id):
+		return PackedByteArray()
+	var blob_key := String(_resource_blob_keys[resource_id])
+	if not _resource_blobs.has(blob_key):
+		return PackedByteArray()
+	return (_resource_blobs[blob_key] as PackedByteArray).duplicate()
 
 
 func list_resource_ids() -> PackedStringArray:
