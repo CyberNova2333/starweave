@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 import struct
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,6 +21,90 @@ def png_size(path: Path) -> tuple[int, int, int, int]:
         raise AssertionError(f"不是有效 PNG：{path}")
     width, height, bit_depth, color_type = struct.unpack(">IIBB", raw[16:26])
     return width, height, bit_depth, color_type
+
+
+def _decode_rgba(path: Path) -> tuple[int, int, bytes]:
+    raw = path.read_bytes()
+    pos = 8
+    width = height = 0
+    idat = bytearray()
+    while pos + 12 <= len(raw):
+        length = struct.unpack_from(">I", raw, pos)[0]
+        kind = raw[pos + 4 : pos + 8]
+        body = raw[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, depth, color_type, _c, _f, interlace = struct.unpack(">IIBBBBB", body)
+            if depth != 8 or color_type != 6 or interlace != 0:
+                raise AssertionError(f"非 8 位非交错 RGBA PNG：{path}")
+        elif kind == b"IDAT":
+            idat.extend(body)
+        elif kind == b"IEND":
+            break
+    bpp = 4
+    stride = width * bpp
+    stream = zlib.decompress(bytes(idat))
+    previous = bytearray(stride)
+    rgba = bytearray(stride * height)
+    for y in range(height):
+        offset = y * (stride + 1)
+        ftype = stream[offset]
+        line = bytearray(stream[offset + 1 : offset + 1 + stride])
+        for i in range(stride):
+            left = line[i - bpp] if i >= bpp else 0
+            up = previous[i]
+            up_left = previous[i - bpp] if i >= bpp else 0
+            if ftype == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif ftype == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif ftype == 3:
+                line[i] = (line[i] + ((left + up) >> 1)) & 0xFF
+            elif ftype == 4:
+                p = left + up - up_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
+                predictor = left if pa <= pb and pa <= pc else (up if pb <= pc else up_left)
+                line[i] = (line[i] + predictor) & 0xFF
+            elif ftype != 0:
+                raise AssertionError(f"未知 PNG 过滤器：{ftype}")
+        rgba[y * stride : (y + 1) * stride] = line
+        previous = line
+    return width, height, bytes(rgba)
+
+
+def _box_downsample(src: bytes, sw: int, sh: int, dw: int, dh: int) -> bytes:
+    out = bytearray(dw * dh * 4)
+    scale_x = sw / dw
+    scale_y = sh / dh
+    for dy in range(dh):
+        y0 = dy * scale_y
+        y1 = (dy + 1) * scale_y
+        for dx in range(dw):
+            x0 = dx * scale_x
+            x1 = (dx + 1) * scale_x
+            acc = [0.0, 0.0, 0.0, 0.0]
+            total = 0.0
+            for sy in range(int(y0), min(sh, int(y1) + 1)):
+                wy = min(y1, sy + 1) - max(y0, sy)
+                if wy <= 0:
+                    continue
+                for sx in range(int(x0), min(sw, int(x1) + 1)):
+                    wx = min(x1, sx + 1) - max(x0, sx)
+                    if wx <= 0:
+                        continue
+                    weight = wx * wy
+                    total += weight
+                    offset = (sy * sw + sx) * 4
+                    for ch in range(4):
+                        acc[ch] += src[offset + ch] * weight
+            dst = (dy * dw + dx) * 4
+            for ch in range(4):
+                out[dst + ch] = max(0, min(255, round(acc[ch] / total)))
+    return bytes(out)
+
+
+def _mean_channel_error(first: bytes, second: bytes) -> float:
+    return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
 
 
 class TestBrandAssets(unittest.TestCase):
@@ -54,6 +139,21 @@ class TestBrandAssets(unittest.TestCase):
                 self.assertEqual((width, height), expected)
                 self.assertEqual(depth, 8)
                 self.assertEqual(color_type, 6, "必须保留 RGBA 透明通道")
+
+    def test_derived_icons_match_master_pixels(self) -> None:
+        sw, sh, master = _decode_rgba(ROOT / "brand/logo.png")
+        master_alpha = sum(1 for i in range(3, len(master), 4) if master[i] > 127) / (sw * sh)
+        for rel, max_mae in (
+            ("docs-site/public/brand/icon-32.png", 6.0),
+            ("docs-site/public/brand/icon-180.png", 2.0),
+        ):
+            with self.subTest(path=rel):
+                w, h, actual = _decode_rgba(ROOT / rel)
+                expected = _box_downsample(master, sw, sh, w, h)
+                self.assertLess(_mean_channel_error(expected, actual), max_mae)
+                actual_alpha = sum(1 for i in range(3, len(actual), 4) if actual[i] > 127) / (w * h)
+                self.assertLess(abs(master_alpha - actual_alpha), 0.01)
+                self.assertEqual(actual[3], 0)
 
 
 if __name__ == "__main__":
