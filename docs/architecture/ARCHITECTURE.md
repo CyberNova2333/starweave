@@ -1,6 +1,6 @@
 # Starweave · 星织架构
 
-2026-12-25 · [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) 确认的目标设计，Step 3B 边界收敛见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)。各层实现和验收状态见[路线图](ROADMAP.md)。
+2026-12-30 · [ADR-0004](../adr/ADR-0004-native-modules-and-extension-boundaries.md) 确认的目标设计，Step 3B 边界收敛见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)，默认可复用 RPG 能力、Step 5C L3 最小增量、L4 默认 UI 迁入、Step 5D 玩家内容包与原生编辑器工作台、双语文档站及首版发布前混编与交付边界见 [ADR-0012](../adr/ADR-0012-default-reusable-rpg-capabilities.md)、[ADR-0013](../adr/ADR-0013-step5c-l3-minimal-increments.md)、[ADR-0014](../adr/ADR-0014-default-ui-promotion-and-convenience-apis.md)、[ADR-0015](../adr/ADR-0015-step5d-player-packs-and-batch1-room-pipeline.md)、[ADR-0016](../adr/ADR-0016-step5d-batch2-content-bridge-and-minimal-increments.md)、[ADR-0017](../adr/ADR-0017-step5d-batch3-editor-workbench-and-3a-boundaries.md)、[ADR-0018](../adr/ADR-0018-step5e-bilingual-docs-site-and-central-snapshot.md) 与 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md)。各层实现和验收状态见[路线图](ROADMAP.md)。
 
 ## 一、从一张地图走到下一张
 
@@ -21,7 +21,7 @@ flowchart TD
 
 例如，玩家从俯视村庄进入横版洞穴，再进入一场战斗。游戏启动时已经登记了两种探索方式和可用的战斗玩法。进洞时按地图选探索方式，遇敌时按遭遇选战斗玩法。切换的是当前场景和使用的实现，已登记的代码随游戏保留。
 
-- **换地图**时记录离开房间后仍需保留的变化。任一时刻最多一张活动地图，同一协调器任意时刻只允许一项未完成的房间变更操作（并发或运行中重入统一返回忙错误，不自动抢占）；返回时按地图 ID 和入口或位置恢复，坐标的含义由对应探索实现解释。具体五阶段失败与提交分界见 [ADR-0009](../adr/ADR-0009-step4a-exploration-runner-convergence.md)。
+- **换地图与读档恢复**时记录离开房间后仍需保留的变化。任一时刻最多一张活动地图，同一协调器任意时刻只允许一项未完成的房间变更操作（并发或运行中重入统一返回忙错误，不自动抢占）；手动存档前可通过 `ExplorationRunner.sync_active_location()` 显式采集当前真实位置与房间状态写入 `WorldState`（详见 [ADR-0013](../adr/ADR-0013-step5c-l3-minimal-increments.md)）；读档恢复时须在 `load_slot()` 成功后先 `clear_active_map()` 退役旧房间再 `enter_from_saved_location()`，防止旧房间的保存钩子污染刚读取的存档状态。返回时按地图 ID 和入口或位置恢复，坐标的含义由对应探索实现解释。具体五阶段失败与提交分界见 [ADR-0009](../adr/ADR-0009-step4a-exploration-runner-convergence.md)。
 - **进战斗**时挂起当前房间，保存返回位置。战斗接收本场需要的数据，只改本场状态。启用战斗音乐托管时，由 L3 `BattleRunner` 向 L2 `AudioService` 申请快照，结束时按令牌释放。剧情已经切歌时保留当前曲目，详见 [ADR-0010](../adr/ADR-0010-step4b-bgm-snapshot-ownership.md)。
 - **离开战斗**时每场最多结算一次。战斗产生结果后、提交前，受管场地或容器失效会取消本场变化。只将 `BattleRunner` 临时移出场景树会冻结战斗，重新挂载后可继续。默认战败由游戏决定后续处理，永久状态的提交次数为零。游戏通过覆写 [`BattleSettlementPolicy._apply_to_staging()`](../../addons/starweave/engine/modules/combat/public/battle_settlement_policy.gd) 在暂存副本上执行自定义处罚。`BattleRunner` 在写回前复检场地，直接调用 `settle()` 则不涉及场景检查。
 - **领域提交分界线**适用于对话动作与战斗结算。提交至权威 `WorldState` 前失败或中断，丢弃暂存变化。提交成功后，领域变化只生效一次，后续场景切换、节点离树或观察者回调不能改变已提交事实。此时表现层只负责清理，详见 [ADR-0007](../adr/ADR-0007-step3b-boundary-convergence.md)。
@@ -88,7 +88,15 @@ flowchart TD
 
 **调用与通知分开。** 需要一个结果，就调用启动时拿到的接口。只想知道事情已经发生，就连接 Godot 的 `Signal`。例如结算流程调用背包接口扣除道具，界面监听数量变化刷新显示。模块内可用自然的 GDScript 类型，跨模块不直接导入对方内部实现，不靠全局单例相互查找。
 
-**哪些文件可以引用。** 在插件的 `engine/` 下，[EngineHost](../../addons/starweave/engine/kernel/engine_host.gd) 是游戏挂载的入口，`contracts/` 放正式跨语言契约。L1 到 L3 的领域、服务、玩法和适配器分别放在 `core/`、`services/`、`modules/` 和 `adapters/`。每个分区的第一级子目录代表一个模块。模块内部可以直接协作，引用同层或下层的其他模块只走对方的 `<模块>/public/`。领域层不能引用场景入口。
+**默认功能、可复用组件与游戏专属逻辑的分界。** 依据[北极星蓝图第六条长期约束](../blueprint/NORTH_STAR.md#六条长期约束)与 [ADR-0012](../adr/ADR-0012-default-reusable-rpg-capabilities.md)，新增能力时区分三层并同时权衡引擎长期维护成本与下游游戏重复造轮子成本：
+
+| 层次 | 涵盖内容示例 | 处理原则 |
+| --- | --- | --- |
+| Godot 通用底层机制 | `SceneTree`、`Node`、`Signal`、`Resource`、`PackedScene`、`Control`、`Container`、`Theme`、碰撞与生命周期 | 直接复用，不重复造底层框架 |
+| 具有普遍复用价值的默认 RPG 能力 | 官方可选默认对话框（`DefaultDialogueBox`）、轻量单槽暂停/存读档菜单（`DefaultPauseSaveMenu`）、默认弹幕与对决战斗界面（`DefaultBattleOverlay`）、摇杆菜单步进辅助（`MenuAxisRepeater`）与默认虚拟触控 | 面向已确认使用需求，优先以轻量 Godot 原生场景/脚本在 `addons/starweave/ui/public/` 提供零外部素材、开箱可用、可修改、可整体替换的默认实现（见 [ADR-0014](../adr/ADR-0014-default-ui-promotion-and-convenience-apis.md)）；由游戏自行决定是否挂载，不并入 `GameRuntime`，不让 L0–L3、`runtime/` 或 `authoring/` 反向依赖 |
+| 具体游戏专属内容与规则 | 特定地图、角色、剧情对白、门锁条件、任务奖励、专属美术演出与战败流向 | 留在具体游戏工程与沙盒中，不反向耦合进引擎公共层 |
+
+**哪些文件可以引用。** 在插件的 `engine/` 下，[EngineHost](../../addons/starweave/engine/kernel/engine_host.gd) 是游戏挂载的入口，`contracts/` 放正式跨语言契约。L1 到 L3 的领域、服务、玩法和适配器分别放在 `core/`、`services/`、`modules/` 和 `adapters/`。每个分区的第一级子目录代表一个模块。模块内部可以直接协作，引用同层或下层的其他模块只走对方的 `<模块>/public/`。领域层不能引用场景入口。在 L4 插件层，`addons/starweave/runtime/`、`addons/starweave/authoring/public/`、`addons/starweave/ui/public/` 与 `addons/starweave/packs/public/` 分别提供官方默认装配入口、第一方创作套件、可选默认 UI 组件与玩家内容包运行/导出公开接口，均仅供上层游戏工程或编辑器按需接入；可选编辑器工作台位于 `addons/starweave/editor/`（由唯一入口 `addons/starweave/plugin.gd` 挂接原生 `EditorDock`，仅消费下层公开接口且不暴露给运行期或导出发行版），严禁下层模块反向依赖或跨层访问各自私有实现。
 
 **数据和表现分开。** 角色、物品、任务和地图使用稳定 ID。队伍按成员列表建模，单人游戏也沿用同一模型。槽位进度与跨周目记录分开保存。写入采用原子替换和备份，读档遇到旧格式先迁移，遇到损坏保留原件。剧情条件和任务进度由 L1 解释，画面、输入和声音交给场景与服务处理。
 
@@ -139,6 +147,12 @@ flowchart LR
 3. **运行任务。** 事件触发条件判断和有限的动作，结果写回任务状态。例如接任务、收集三件物品、再与守卫对话开门。可以回到旧状态，每次触发都要结束。未来的暂停、并行、取消、跳转与恢复从任务执行和进度保存的交界处接入，首版不建通用调度器。
 4. **读档。** 保留识别玩法内容及其覆盖顺序所需的信息。仅改变表现不阻止读档。玩法组合改变后，须明确兼容或有适用的迁移规则才能继续。否则保留原档，提示恢复所需组合，不自动覆盖进度。
 
+### 编辑器保存与导出
+
+[内容包工作台](../guide/player-packs.md#pack-workbench)属于 L4。原生场景、包工程和外部资源分别保存。内容束关联和动作编辑使用 Godot 原生撤销历史，按实际目标追踪修改。主动禁用时，工作台尝试保存当前包工程，直接修改的外部资源默认只备份。只有当前包获得显式授权才尝试自动写回这些外部文件。保存前回读核验临时文件，失败时尝试写隔离恢复副本；选择「稍后处理」保留的副本在工作台再次修改同一文件前会先确认去留（不影响无关文件或工程），未提前拦截的同文件备份亦保留原副本并另存附加副本。隐藏工作台和切换场景不会触发此流程。详见 [ADR-0017](../adr/ADR-0017-step5d-batch3-editor-workbench-and-3a-boundaries.md)。
+
+插件在当前场景读取属性做轻扫。完整检查和导出从确认保存后的磁盘文件启动独立无头进程，共用 `PackExporter`。写入时核对实际字节，提交前检查路径、预期文件与包结构，`assets/` 中的静态内容由游戏解释。创作者快照只辅助离线检查，运行期仍由游戏核验最终授权与引用。
+
 ### 四类外部扩展
 
 | 类别 | 判断方法与接入位置 | 首版 |
@@ -151,3 +165,7 @@ flowchart LR
 “写边”描述代码向外改变行为的能力。沿用三项判据，挂接机制（`hooks`）、拦截或替换已有服务行为（`intercepts`）、在隔离命名空间提供能力（`isolateProvides`）。代码单元任一项非空即为 `mod`，三项均空为 `plugin`。仅申请受控调用（`invokes`）不改变分类。授权决定能否执行，不能改变类别。
 
 数据包和资源包均不得携带代码、声明写边或申请受控服务调用。任务中选择一个作者已公布的动作，只是给游戏现有规则提供数据。首版不实现玩家代码的加载、执行、授权或热卸载。分类本身不提供进程隔离。
+
+## 五、产品指南与构建边界
+
+[产品指南](../guide/index.md)直接来自 `docs/guide/`。独立的 [VitePress 站点](../../docs-site/README.md)读取该目录，在构建时把指向仓库其他目录的链接转到源文件。共享主题、字体和前端依赖留在 `docs-site/`，Godot 通过 `.gdignore` 跳过整个目录。引擎、沙盒与三层门禁不要求 Node.js 或 pnpm。中央站只接收独立构建的静态快照，发布与治理边界见 [ADR-0018](../adr/ADR-0018-step5e-bilingual-docs-site-and-central-snapshot.md)。
