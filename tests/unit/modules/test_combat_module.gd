@@ -1696,3 +1696,76 @@ func test_adr0013_presentation_readonly_queries_and_duel_cursor_navigation() -> 
 	assert_error_code(_runner.cancel_battle(), OK)
 	assert_eq(d_edge.get_usable_item_ids().size(), 0)
 	await tree.process_frame
+
+
+func test_bullet_session_select_command_direct_selection_guards_and_input_parity() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+
+	var req := BattleRequest.create("enc:select_cmd", [{
+		"id": "slime",
+		"display_name": "史莱姆",
+		"max_hp": 18,
+		"atk": 3,
+		"def": 0,
+		"dialogue_lines": ["咕噜"],
+		"bullet_duration_sec": 1.0,
+	}])
+	req.item_effects = {"item:candy": {"heal_hp": 5}}
+	req.allow_flee = true
+
+	var inactive_sess := BulletTurnBattleSession.new()
+	assert_error_code(inactive_sess.select_command(BulletTurnBattleSession.Command.MERCY, true), ERR_UNAVAILABLE, "未启动会话应拒绝 select_command")
+
+	assert_error_code(_runner.start_battle(req), OK)
+	var sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_true(sess != null)
+
+	# 1. PLAYER_MENU 下直接切换指令与展开/折叠子菜单，零回合消耗、零结算副作用
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.MERCY, false), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	assert_false(sess.is_in_submenu(), "open_submenu=false 时仅移动主指令光标不展开子菜单")
+	assert_eq(sess.get_turns_elapsed(), 0)
+	assert_true(_runner.is_battle_active())
+
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.ITEM, true), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	assert_true(sess.is_in_submenu(), "open_submenu=true 应展开对应子菜单")
+	assert_eq(sess.get_submenu_index(), 0)
+	assert_eq(sess.get_submenu_options().size(), 1)
+	assert_eq(sess.get_turns_elapsed(), 0, "仅展开子菜单绝不得消耗回合")
+	assert_eq(_world.get_item_count("item:candy"), 3, "仅展开子菜单绝不得消耗道具")
+
+	# 2. 非法枚举值返回 ERR_INVALID_PARAMETER 且保留当前菜单状态
+	assert_error_code(sess.select_command(99 as BulletTurnBattleSession.Command, true), ERR_INVALID_PARAMETER)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	assert_true(sess.is_in_submenu())
+
+	# 3. 与既有键盘/统一动作完全兼容：按 CANCEL 退回主菜单、按 RIGHT 切到 MERCY、再 select_command(ACT, true) 重置子菜单光标
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_false(sess.is_in_submenu())
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.ACT, true), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ACT)
+	assert_true(sess.is_in_submenu())
+	assert_eq(sess.get_submenu_index(), 0)
+
+	# 4. 非 PLAYER_MENU 阶段（ENEMY_DIALOGUE 与 BULLET_PHASE）一律返回 ERR_BUSY
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(sess.get_phase(), BulletTurnBattleSession.Phase.ENEMY_DIALOGUE)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, true), ERR_BUSY, "敌人对白阶段必须拒绝 select_command")
+	assert_error_code(sess.advance_dialogue(), OK)
+	assert_eq(sess.get_phase(), BulletTurnBattleSession.Phase.BULLET_PHASE)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, true), ERR_BUSY, "弹幕躲避阶段必须拒绝 select_command")
+
+	# 5. 战斗结束后返回 ERR_UNAVAILABLE
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, false), ERR_UNAVAILABLE)
+	await tree.process_frame

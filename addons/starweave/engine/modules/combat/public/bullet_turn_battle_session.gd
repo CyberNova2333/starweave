@@ -155,6 +155,25 @@ func get_submenu_index() -> int:
 	return _submenu_index
 
 
+## 供鼠标/触控战斗界面直接选择合法主指令并可选展开对应子菜单，不消耗回合亦不触发结算。
+func select_command(command: Command, open_submenu: bool = false) -> Error:
+	if not _active or _finished:
+		return ERR_UNAVAILABLE
+	if _phase != Phase.PLAYER_MENU:
+		return ERR_BUSY
+	if (
+		command != Command.FIGHT
+		and command != Command.ACT
+		and command != Command.ITEM
+		and command != Command.MERCY
+	):
+		return ERR_INVALID_PARAMETER
+	_menu_command = command
+	_menu_in_submenu = open_submenu
+	_submenu_index = 0
+	return OK
+
+
 func get_soul_position() -> Vector2:
 	if _soul_node != null and is_instance_valid(_soul_node):
 		return _soul_node.position
