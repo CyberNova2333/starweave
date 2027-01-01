@@ -21,6 +21,9 @@
 .gitattributes text eol=lf
 .gitignore text eol=lf
 
+# 保留该第三方许可原件及发行构建输入的原始字节。
+samples/sandbox/assets/LICENSES/KENNEY_1BIT_PACK_CC0.txt -text
+
 # 显式二进制资源与原生扩展产物
 *.png binary
 *.jpg binary
