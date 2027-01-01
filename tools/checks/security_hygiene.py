@@ -90,7 +90,20 @@ _SKIP_EMAIL_FILES = frozenset(
     }
 )
 
-_FORBIDDEN_DIR_PREFIXES = (".godot/", ".import/", ".mono/", "__pycache__/", ".venv/", ".pytest_cache/")
+_FORBIDDEN_DIR_PREFIXES = (
+    ".godot/",
+    ".import/",
+    ".mono/",
+    "__pycache__/",
+    ".venv/",
+    ".pytest_cache/",
+    "node_modules/",
+    ".vitepress/dist/",
+    ".vitepress/cache/",
+    "samples/rust_extensions/target/",
+)
+# 仅拦截仓库根目录下的本地候选发布输出目录，避免误伤 tests/fixtures/ 等嵌套测试目录中的同名子目录
+_FORBIDDEN_ROOT_DIR_PREFIXES = ("dist/",)
 _FORBIDDEN_EXACT_NAMES_LOWER = frozenset(
     {
         "export_credentials.cfg",
@@ -100,7 +113,7 @@ _FORBIDDEN_EXACT_NAMES_LOWER = frozenset(
     }
 )
 _FORBIDDEN_KEY_PREFIXES_LOWER = ("id_ed25519", "id_rsa", "id_ecdsa", "id_dsa")
-_FORBIDDEN_EXTENSIONS = (".tmp", ".pem", ".key", ".p12", ".pfx", ".ppk", ".keystore", ".pyc", ".pyo")
+_FORBIDDEN_EXTENSIONS = (".tmp", ".pem", ".key", ".p12", ".pfx", ".ppk", ".keystore", ".pyc", ".pyo", ".so", ".dll", ".dylib")
 
 
 def check_forbidden_path(rel_path: str) -> Finding | None:
@@ -118,6 +131,17 @@ def check_forbidden_path(rel_path: str) -> Finding | None:
                 line=0,
                 message=f"禁止提交运行缓存或导入目录文件：{norm}",
                 hint="请从暂存区或仓库移除缓存目录，并确保 .gitignore 生效。",
+            )
+
+    for prefix in _FORBIDDEN_ROOT_DIR_PREFIXES:
+        if lower_norm.startswith(prefix):
+            return Finding(
+                rule_id="SEC-004",
+                severity="error",
+                path=norm,
+                line=0,
+                message=f"禁止提交本地候选发布输出目录文件：{norm}",
+                hint="请从暂存区或仓库移除根目录 dist/ 产物，并确保 .gitignore 生效。",
             )
 
     if lower_name in _FORBIDDEN_EXACT_NAMES_LOWER or lower_name.startswith(".env."):
@@ -145,8 +169,8 @@ def check_forbidden_path(rel_path: str) -> Finding | None:
             severity="error",
             path=norm,
             line=0,
-            message=f"禁止提交临时、编译缓存或私钥扩展名文件：{norm}",
-            hint="请清理 *.tmp / *.tscn*.tmp / *.tres*.tmp / *.pem / *.key / *.pfx 等文件。",
+            message=f"禁止提交临时、编译缓存、原生动态库或私钥扩展名文件：{norm}",
+            hint="请清理 *.tmp / *.so / *.dll / *.dylib / *.pem / *.key / *.pfx 等文件。",
         )
 
     return None

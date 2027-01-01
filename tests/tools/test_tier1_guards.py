@@ -194,11 +194,29 @@ class TestSecurityHygieneRules(unittest.TestCase):
             "Id_RSA",
             "id_ecdsa_test",
             "cert.pfx",
+            "samples/rust_extensions/target/debug/deps/libsample.rlib",
+            "samples/rust_extensions/target/CACHEDIR.TAG",
+            "native/libcustom.so",
+            "bin/Sample.DLL",
+            "lib/libcustom.dylib",
+            "dist/starweave-addon-0.1.0.zip",
+            "DIST/starweave-addon-0.1.0.zip.sha256",
         ):
             finding = check_forbidden_path(bad)
             self.assertIsNotNone(finding, bad)
             self.assertEqual(finding.rule_id, "SEC-004")
-        self.assertIsNone(check_forbidden_path("tests/headless/run_tests.gd"))
+        for good in (
+            "tests/headless/run_tests.gd",
+            "samples/rust_extensions/Cargo.toml",
+            "samples/rust_extensions/Cargo.lock",
+            "samples/rust_extensions/src/lib.rs",
+            "samples/rust_extensions/README.md",
+            "tests/fixtures/target/sample.json",
+            "tests/fixtures/dist/sample.json",
+            "samples/demo/dist/data.json",
+            "docs/guide/extension-reference.md",
+        ):
+            self.assertIsNone(check_forbidden_path(good), good)
 
         # G-07: 仓库内符号链接必须被 SEC-004 拦截
         with tempfile.TemporaryDirectory() as tmp:
@@ -2571,6 +2589,17 @@ class TestCommitMessageAndHooksIntegration(unittest.TestCase):
             git(["add", "-f", str(venv_evil.relative_to(repo))])
             p_venv = git(["commit", "-m", "chore(guard): 尝试在 .venv 中偷渡脚本"], expect_ok=False)
             self.assertNotEqual(p_venv.returncode, 0, ".venv 下违规文件必须被 pre-commit 阻断")
+
+    def test_step5e_frontend_cache_sec004(self) -> None:
+        # SEC-004: 前端依赖与 VitePress 构建缓存目录必须硬阻断
+        for forbidden_rel in (
+            "docs-site/node_modules/vitepress/index.js",
+            "docs-site/.vitepress/dist/index.html",
+            "docs-site/.vitepress/cache/deps/chunk.js",
+        ):
+            finding = check_forbidden_path(forbidden_rel)
+            self.assertIsNotNone(finding, forbidden_rel)
+            self.assertEqual(finding.rule_id, "SEC-004")
 
 
 if __name__ == "__main__":
