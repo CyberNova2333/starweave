@@ -11,12 +11,16 @@ func _initialize() -> void:
 	_collect_first_party_scripts("res://", scripts)
 	scripts.sort()
 
+	var loaded_refs: Array[Resource] = []
 	var failures: Array[String] = []
 	for path in scripts:
-		var res: Resource = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		if path == "res://tests/headless/verify_scripts.gd":
+			continue
+		var res: Resource = ResourceLoader.load(path)
 		if res == null:
 			failures.append("加载失败：%s" % path)
 			continue
+		loaded_refs.append(res)
 		if not (res is GDScript):
 			failures.append("资源类型非 GDScript：%s" % path)
 			continue
@@ -24,7 +28,7 @@ func _initialize() -> void:
 		if not gd.can_instantiate():
 			failures.append("脚本编译或实例化校验失败：%s" % path)
 
-	print("[verify_scripts] 已校验 %d 份第一方 GDScript，失败 %d 份。" % [scripts.size(), failures.size()])
+	print("[verify_scripts] 已校验 %d 份第一方 GDScript，失败 %d 份。" % [loaded_refs.size(), failures.size()])
 	for msg in failures:
 		push_error("[verify_scripts] %s" % msg)
 		print("[verify_scripts][ERROR] %s" % msg)
