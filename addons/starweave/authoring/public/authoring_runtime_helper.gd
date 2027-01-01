@@ -169,6 +169,85 @@ static func build_battle_request(
 	return req
 
 
+## 将 AuthoringCompileResult.room_scenes 批量注册至 ExplorationRunner（全量预检通过后才逐项注册，杜绝半注册状态）。
+static func register_compiled_maps(
+	exploration: ExplorationRunner,
+	compile_result: AuthoringCompileResult
+) -> Error:
+	if exploration == null or not is_instance_valid(exploration) or exploration.is_queued_for_deletion():
+		return ERR_INVALID_PARAMETER
+	if compile_result == null or not compile_result.ok:
+		return ERR_INVALID_DATA
+
+	var validated: Array[Dictionary] = []
+	var map_ids: Array[String] = []
+	for raw_id in compile_result.room_scenes:
+		if not (raw_id is String):
+			return ERR_INVALID_DATA
+		var map_id := String(raw_id)
+		if map_id.is_empty() or map_id.strip_edges() != map_id:
+			return ERR_INVALID_DATA
+		map_ids.append(map_id)
+	map_ids.sort()
+
+	for map_id in map_ids:
+		var entry_raw: Variant = compile_result.room_scenes[map_id]
+		if not (entry_raw is Dictionary):
+			return ERR_INVALID_DATA
+		var entry := entry_raw as Dictionary
+		var scene_raw: Variant = entry.get("scene", null)
+		if not (scene_raw is PackedScene) or not (scene_raw as PackedScene).can_instantiate():
+			return ERR_INVALID_DATA
+		var mode_raw: Variant = entry.get("mode_id", &"")
+		if not (mode_raw is StringName or mode_raw is String):
+			return ERR_INVALID_DATA
+		var mode_str := String(mode_raw)
+		if mode_str.strip_edges() != mode_str:
+			return ERR_INVALID_DATA
+		validated.append({
+			"map_id": map_id,
+			"scene": scene_raw as PackedScene,
+			"mode_id": StringName(mode_str),
+		})
+
+	for item in validated:
+		var err := exploration.register_map(
+			item["map_id"] as String,
+			item["scene"] as PackedScene,
+			item["mode_id"] as StringName
+		)
+		if err != OK:
+			return err
+	return OK
+
+
+## 可选：为指定房间子树内的 MapPortal2D 与 EncounterZone2D 一次性绑定当前 ExplorationRunner（幂等，零全局状态）。
+## 游戏亦可完全跳过本方法，自行手工连接各触发器的 exit_triggered / encounter_triggered 信号。
+static func bind_room_triggers(room: Node, exploration: ExplorationRunner) -> Error:
+	if room == null or not is_instance_valid(room) or room.is_queued_for_deletion():
+		return ERR_INVALID_PARAMETER
+	if exploration == null or not is_instance_valid(exploration) or exploration.is_queued_for_deletion():
+		return ERR_INVALID_PARAMETER
+
+	var stack: Array[Node] = [room]
+	while not stack.is_empty():
+		var current := stack.pop_back()
+		if current == null or not is_instance_valid(current) or current.is_queued_for_deletion():
+			continue
+		if current is MapPortal2D:
+			var p_err := (current as MapPortal2D).bind_exploration(exploration, room)
+			if p_err != OK:
+				return p_err
+		elif current is EncounterZone2D:
+			var z_err := (current as EncounterZone2D).bind_exploration(exploration, room)
+			if z_err != OK:
+				return z_err
+		for child in current.get_children():
+			if child is Node and is_instance_valid(child):
+				stack.append(child)
+	return OK
+
+
 static func _read_optional_string_name(dict: Dictionary, key: String) -> Dictionary:
 	if not dict.has(key):
 		return {"ok": true, "value": &""}
