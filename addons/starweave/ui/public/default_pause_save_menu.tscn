@@ -1,0 +1,84 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_pause_save_menu.gd" id="1_vbpkv"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_0akl1"]
+bg_color = Color(0.07, 0.08, 0.13, 0.97)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.9, 0.93, 1, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[node name="PauseSaveMenu" type="CanvasLayer" unique_id=1999791706]
+layer = 50
+script = ExtResource("1_vbpkv")
+
+[node name="Root" type="ColorRect" parent="." unique_id=1446251933]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0, 0, 0, 0.55)
+
+[node name="MenuPanel" type="PanelContainer" parent="Root" unique_id=904609930]
+custom_minimum_size = Vector2(276, 196)
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -138.0
+offset_top = -102.0
+offset_right = 138.0
+offset_bottom = 102.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_0akl1")
+
+[node name="Margin" type="MarginContainer" parent="Root/MenuPanel" unique_id=395527036]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 12
+
+[node name="VBox" type="VBoxContainer" parent="Root/MenuPanel/Margin" unique_id=391163940]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="Root/MenuPanel/Margin/VBox" unique_id=1331371752]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "暂停菜单"
+horizontal_alignment = 1
+
+[node name="StatusScroll" type="ScrollContainer" parent="Root/MenuPanel/Margin/VBox" unique_id=1662019412]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+
+[node name="StatusLabel" type="Label" parent="Root/MenuPanel/Margin/VBox/StatusScroll" unique_id=443824727]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 1
+theme_override_colors/font_color = Color(0.95, 0.85, 0.45, 1)
+theme_override_font_sizes/font_size = 12
+autowrap_mode = 3
+
+[node name="ScrollHintLabel" type="Label" parent="Root/MenuPanel/Margin/VBox" unique_id=1789210443]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.68, 0.76, 0.88, 0.92)
+theme_override_font_sizes/font_size = 10
+text = "说明较长：按 ←/→、PgUp/PgDn、滚轮或拖动查看完整内容"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="ButtonsBox" type="VBoxContainer" parent="Root/MenuPanel/Margin/VBox" unique_id=818459338]
+layout_mode = 2
+theme_override_constants/separation = 6
