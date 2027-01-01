@@ -230,6 +230,19 @@ func get_active_mode_id() -> StringName:
 	return _active_mode_id if _battle_active else &""
 
 
+## 只读返回当前绑定的默认战斗玩法、伤害公式与结算策略 ID（未绑定具名默认时为 &""，供上层核对玩家开放清单，ADR-0016）。
+func get_default_battle_mode_id() -> StringName:
+	return _default_mode_id
+
+
+func get_default_damage_formula_id() -> StringName:
+	return _default_formula_id
+
+
+func get_default_settlement_policy_id() -> StringName:
+	return _default_policy_id
+
+
 func get_active_session() -> BattleSession:
 	return _active_session if _battle_active else null
 
