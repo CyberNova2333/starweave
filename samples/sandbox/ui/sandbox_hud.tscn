@@ -175,6 +175,41 @@ text = "模块化 2D RPG 示例沙盒 · 俯视/横版探索 + 弹幕/对决双�
 horizontal_alignment = 1
 autowrap_mode = 3
 
+[node name="LicenseTabsRow" type="GridContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924836]
+visible = false
+layout_mode = 2
+theme_override_constants/h_separation = 4
+theme_override_constants/v_separation = 4
+columns = 4
+
+[node name="TabProjectBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924837]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "项目与源码"
+
+[node name="TabTermsBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924838]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "附加条款"
+
+[node name="TabAssetsBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924839]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "署名与素材"
+
+[node name="TabGodotBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseTabsRow" unique_id=1510924840]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "Godot与第三方"
+
 [node name="TitleStatusScroll" type="ScrollContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924831]
 visible = false
 layout_mode = 2
@@ -208,6 +243,43 @@ text = "▶ 开始新冒险"
 layout_mode = 2
 focus_mode = 0
 text = "   读取存档（slot_1）"
+
+[node name="LicensesButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924841]
+layout_mode = 2
+focus_mode = 0
+text = "   许可与声明"
+
+[node name="LicenseNavRow" type="HBoxContainer" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924842]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="PrevPageBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924843]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "◀ 上页"
+
+[node name="PageInfoLabel" type="Label" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924844]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.86, 0.9, 0.98, 1)
+theme_override_font_sizes/font_size = 10
+text = "1 / 1"
+horizontal_alignment = 1
+clip_text = true
+
+[node name="NextPageBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924845]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "下页 ▶"
+
+[node name="BackTitleBtn" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox/LicenseNavRow" unique_id=1510924846]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 10
+text = "返回 (X)"
 
 [node name="SafeModeButton" type="Button" parent="Root/TitleOverlay/TitleMargin/TitleVBox" unique_id=1510924833]
 visible = false
