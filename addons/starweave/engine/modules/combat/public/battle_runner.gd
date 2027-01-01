@@ -187,7 +187,7 @@ func bind_damage_formula_set(choices: ImplementationSet, default_formula_id: Str
 	var selected := choices.select(default_formula_id)
 	if selected == null:
 		return ERR_DOES_NOT_EXIST
-	if not selected.has_method("compute_damage"):
+	if not DamageFormulaPolicy.is_valid_formula(selected):
 		return ERR_INVALID_DATA
 	_formula_choices = choices
 	_default_formula_id = default_formula_id
@@ -302,7 +302,7 @@ func start_battle(request: BattleRequest) -> Error:
 	var selected_formula := _select_formula(resolved_formula_id)
 	if selected_formula == null:
 		return ERR_DOES_NOT_EXIST
-	if not selected_formula.has_method("compute_damage"):
+	if not DamageFormulaPolicy.is_valid_formula(selected_formula):
 		return ERR_INVALID_DATA
 
 	var selected_policy := _select_policy(resolved_policy_id)

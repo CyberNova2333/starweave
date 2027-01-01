@@ -33,7 +33,12 @@ func start(
 		return ERR_INVALID_PARAMETER
 	if request == null or not request.is_valid():
 		return ERR_INVALID_PARAMETER
-	if damage_formula == null or not is_instance_valid(damage_formula) or not damage_formula.has_method("compute_damage"):
+	if damage_formula == null or not is_instance_valid(damage_formula):
+		return ERR_INVALID_PARAMETER
+	if damage_formula is RefCounted:
+		if not DamageFormulaPolicy.is_valid_formula(damage_formula as RefCounted):
+			return ERR_INVALID_PARAMETER
+	elif not damage_formula.has_method("compute_damage"):
 		return ERR_INVALID_PARAMETER
 	if request.party.is_empty():
 		return ERR_INVALID_DATA

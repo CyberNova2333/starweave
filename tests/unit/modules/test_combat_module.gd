@@ -19,6 +19,131 @@ class DuckTypedDoubleDamageFormula:
 		return {"ok": true, "damage": dmg, "is_critical": not guarding}
 
 
+## 带额外可选参数的合法鸭子类型伤害公式（ADR-0019 明确允许单参调用）。
+class DuckTypedOptionalParamFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(context: Dictionary, bonus: int = 3) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": maxi(1, int(context.get("atk", 0)) + bonus), "is_critical": false}
+
+
+## 带可选首参与无类型 Variant 签名/无返回注解的合法鸭子类型公式。
+class DuckTypedVariantUntypedFormula:
+	extends RefCounted
+
+	func compute_damage(context = {}):
+		var atk := int((context as Dictionary).get("atk", 1)) if context is Dictionary else 1
+		return {"ok": true, "damage": maxi(1, atk), "is_critical": false}
+
+
+## 显式声明 Variant 返回的合法鸭子类型公式。
+class DuckTypedExplicitVariantReturnFormula:
+	extends RefCounted
+
+	func compute_damage(context: Dictionary) -> Variant:
+		return {"ok": true, "damage": maxi(1, int(context.get("atk", 1)) + 2), "is_critical": false}
+
+
+## 变长参数合法鸭子类型公式。
+class DuckTypedVarargFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(...args: Array) -> Dictionary:
+		call_count += 1
+		var ctx: Dictionary = args[0] if (not args.is_empty() and args[0] is Dictionary) else {}
+		return {"ok": true, "damage": maxi(1, int(ctx.get("atk", 2)) + 5), "is_critical": false}
+
+
+## 明显不兼容候选：静态方法、0 参、双必填参、参数类型不符、返回类型不符与 void 返回。
+class InvalidStaticFormula:
+	extends RefCounted
+
+	static func compute_damage(_context: Dictionary) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidZeroArgFormula:
+	extends RefCounted
+
+	func compute_damage() -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidTwoRequiredArgsFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary, _required_bonus: int) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidArgTypeFormula:
+	extends RefCounted
+
+	func compute_damage(_atk: int) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidReturnTypeFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary) -> int:
+		return 1
+
+
+class InvalidVoidReturnFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary) -> void:
+		pass
+
+
+## 普通 Dictionary 输入、返回类型化字典 Dictionary[String, Variant] 的合法鸭子类型公式。
+class DuckTypedTypedDictReturnFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary) -> Dictionary[String, Variant]:
+		call_count += 1
+		var out: Dictionary[String, Variant] = {"ok": true, "damage": 5, "is_critical": false}
+		return out
+
+
+## 不兼容候选：输入要求类型化字典 Dictionary[String, Variant] 或 Dictionary[String, int]，
+## Godot 4.8 运行时无法以普通 Dictionary 调用，必须在装配/开战前拦截。
+class InvalidTypedDictStrVarFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary[String, Variant]) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": 5, "is_critical": false}
+
+
+class InvalidTypedDictStrIntFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary[String, int]) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": 5, "is_critical": false}
+
+
+## 签名合法但运行期返回畸形值的候选，验证仍保留运行期安全检查。
+class RuntimeMalformedReturnFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary):
+		return "not_a_dictionary"
+
+
 ## 自定义结算策略：逃跑时不扣除本场消耗道具，其余沿用默认规则。
 class KeepItemsOnFleePolicy:
 	extends BattleSettlementPolicy
@@ -1768,4 +1893,152 @@ func test_bullet_session_select_command_direct_selection_guards_and_input_parity
 	# 5. 战斗结束后返回 ERR_UNAVAILABLE
 	assert_error_code(_runner.cancel_battle(), OK)
 	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, false), ERR_UNAVAILABLE)
+	await tree.process_frame
+
+
+func test_damage_formula_signature_validation_preserves_flexible_duck_types_and_rejects_incompatible_candidates() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+
+	# 1. 合法候选：默认基类、普通鸭子类型、带额外可选参数、Variant/无返回注解、类型化字典返回、变长参数均须放行
+	var opt_formula := DuckTypedOptionalParamFormula.new()
+	var typed_ret_formula := DuckTypedTypedDictReturnFormula.new()
+	var vararg_formula := DuckTypedVarargFormula.new()
+	var bad_typed_sv := InvalidTypedDictStrVarFormula.new()
+	var bad_typed_si := InvalidTypedDictStrIntFormula.new()
+	assert_true(DamageFormulaPolicy.is_valid_formula(DamageFormulaPolicy.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedDoubleDamageFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(opt_formula))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedVariantUntypedFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedExplicitVariantReturnFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(typed_ret_formula), "普通 Dictionary 输入 + Dictionary[String, Variant] 返回必须放行")
+	assert_true(DamageFormulaPolicy.is_valid_formula(vararg_formula))
+	assert_true(DamageFormulaPolicy.is_valid_formula(RuntimeMalformedReturnFormula.new()), "签名合法的候选留待运行期核验返回值")
+
+	# 2. 不兼容候选：null、无方法、static、0参、双必填参、参数类型不符、类型化字典输入、返回类型不符、-> void 均须提前拒绝
+	assert_false(DamageFormulaPolicy.is_valid_formula(null))
+	assert_false(DamageFormulaPolicy.is_valid_formula(RefCounted.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidStaticFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidZeroArgFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidTwoRequiredArgsFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidArgTypeFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(bad_typed_sv), "Dictionary[String, Variant] 输入无法接收普通 Dictionary，必须拒绝")
+	assert_false(DamageFormulaPolicy.is_valid_formula(bad_typed_si), "Dictionary[String, int] 输入无法接收普通 Dictionary，必须拒绝")
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidReturnTypeFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidVoidReturnFormula.new()))
+
+	# 3a. 真实 GameRuntime.boot() 以不兼容类型化字典输入作为默认候选时必须在启动期失败并完整回滚，不发布半初始化实例
+	for bad_default_impl in [InvalidTypedDictStrVarFormula.new(), InvalidTypedDictStrIntFormula.new()]:
+		var bad_rt := GameRuntime.new()
+		_stage.add_child(bad_rt)
+		var bad_cfg := RuntimeBootConfig.new()
+		bad_cfg.enable_virtual_controls = false
+		bad_cfg.enable_audio = false
+		bad_cfg.enable_transition = false
+		bad_cfg.enable_camera = false
+		bad_cfg.enable_dialogue = false
+		bad_cfg.enable_gameplay_flow = false
+		bad_cfg.damage_formula_set = ImplementationSet.new(bad_default_impl)
+		assert_error_code(bad_rt.boot(bad_cfg), ERR_INVALID_DATA, "不兼容类型化字典默认公式必须使 GameRuntime.boot 失败")
+		assert_false(bad_rt.is_booted(), "启动失败后不得发布已启动状态")
+		assert_true(bad_rt.battle == null, "启动失败回滚后 battle 引用必须为空")
+		assert_eq(bad_rt.get_child_count(), 0, "启动失败回滚后不得残留半初始化子节点")
+		bad_rt.free()
+
+	# 3b. BattleRunner 绑定阶段拒绝不兼容默认候选且不锁死候选集合，修正后可重新绑定成功
+	var bad_default_set := ImplementationSet.new(InvalidTwoRequiredArgsFormula.new())
+	var bad_typed_default_set := ImplementationSet.new(InvalidTypedDictStrVarFormula.new())
+	var good_set := ImplementationSet.new(DamageFormulaPolicy.new())
+	assert_error_code(good_set.add(&"opt_bonus", opt_formula), OK)
+	assert_error_code(good_set.add(&"typed_ret_ok", typed_ret_formula), OK)
+	assert_error_code(good_set.add(&"variant_ok", DuckTypedVariantUntypedFormula.new()), OK)
+	assert_error_code(good_set.add(&"vararg_ok", vararg_formula), OK)
+	assert_error_code(good_set.add(&"bad_static", InvalidStaticFormula.new()), OK)
+	assert_error_code(good_set.add(&"bad_type", InvalidArgTypeFormula.new()), OK)
+	assert_error_code(good_set.add(&"bad_typed_sv", bad_typed_sv), OK)
+	assert_error_code(good_set.add(&"bad_typed_si", bad_typed_si), OK)
+	assert_error_code(good_set.add(&"bad_void", InvalidVoidReturnFormula.new()), OK)
+	assert_error_code(good_set.add(&"malformed_rt", RuntimeMalformedReturnFormula.new()), OK)
+	assert_error_code(_host.start([bad_default_set, bad_typed_default_set, good_set]), OK)
+
+	assert_error_code(_runner.bind_damage_formula_set(bad_default_set), ERR_INVALID_DATA, "默认候选签名不兼容时绑定必须失败")
+	assert_error_code(_runner.bind_damage_formula_set(bad_typed_default_set), ERR_INVALID_DATA, "类型化字典输入作为默认候选时绑定必须失败")
+	assert_error_code(_runner.bind_damage_formula_set(good_set), OK, "前一次绑定失败不得锁死集合，合法清单应可重试成功")
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+
+	# 4. 选择阶段在产生焦点/BGM/场地/世界状态副作用前拒绝不兼容具名候选（含两类类型化字典输入）
+	var field_stream := _make_stream()
+	var battle_stream := _make_stream()
+	assert_error_code(_audio.play_bgm(&"field_sig", field_stream), OK)
+
+	var xp_before_reject := _world.get_character("hero").xp
+	var gold_before_reject := _world.get_item_count("currency:gold")
+	for bad_id in [&"bad_static", &"bad_type", &"bad_typed_sv", &"bad_typed_si", &"bad_void"]:
+		var bad_req := BattleRequest.create("enc:bad_sig", [_make_slime_enemy("s_bad", 15, 3)], &"", bad_id)
+		bad_req.bgm_id = &"battle_sig"
+		bad_req.bgm_stream = battle_stream
+		bad_req.reward_actions = [{"action": "set_flag", "params": {"flag": "must_not_commit", "value": true}}]
+		assert_error_code(_runner.start_battle(bad_req), ERR_INVALID_DATA, "不兼容具名公式 %s 必须被开战拒绝" % String(bad_id))
+		assert_false(_runner.is_battle_active())
+		assert_eq(_focus.get_active_context(), FocusStackService.DEFAULT_CONTEXT, "拒绝不兼容公式后焦点栈必须无副作用")
+		assert_eq(_audio.get_current_bgm_id(), &"field_sig", "拒绝不兼容公式后探索音乐必须原样保留")
+		assert_eq(_battle_container.get_child_count(), 0, "拒绝不兼容公式后战斗容器不得挂载场地")
+		assert_eq(_world.get_character("hero").xp, xp_before_reject, "拒绝不兼容公式后不得结算经验")
+		assert_eq(_world.get_item_count("currency:gold"), gold_before_reject, "拒绝不兼容公式后不得发放金币")
+		assert_eq(_world.get_flag("must_not_commit", false), false, "拒绝不兼容公式后不得提交奖励动作")
+	assert_eq(bad_typed_sv.call_count, 0, "被拒的 Dictionary[String, Variant] 公式绝不得被调用")
+	assert_eq(bad_typed_si.call_count, 0, "被拒的 Dictionary[String, int] 公式绝不得被调用")
+
+	# 5a. 带额外可选参数的鸭子类型公式在拒绝之后仍可正常开战生效（atk=10 + bonus=3 = 13 -> 击败 13 HP 敌人）
+	var ok_req := BattleRequest.create("enc:opt_param", [_make_slime_enemy("s_opt", 13, 3)], &"", &"opt_bonus")
+	assert_error_code(_runner.start_battle(ok_req), OK)
+	var opt_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(opt_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_true(_runner.poll_completion())
+	assert_false(_runner.is_battle_active())
+	assert_eq(opt_formula.call_count, 1, "可选参数鸭子类型公式应实际参与伤害计算")
+	assert_eq(_world.get_character("hero").xp, 12, "使用可选参数公式击败敌人后应正常结算")
+
+	# 5b. 普通 Dictionary 输入 + Dictionary[String, Variant] 返回的合法实现实际参与攻击（8 HP -> 3 HP）并正常结算
+	var typed_ret_req := BattleRequest.create("enc:typed_ret_ok", [_make_slime_enemy("s_tr", 8, 3)], &"", &"typed_ret_ok")
+	assert_error_code(_runner.start_battle(typed_ret_req), OK)
+	var tr_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(tr_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_eq(typed_ret_formula.call_count, 1, "类型化字典返回公式首次攻击应实际调用 1 次")
+	assert_eq(int(tr_sess.get_enemies_snapshot()[0]["hp"]), 3, "敌人 HP 应由 8 正常降至 3")
+	assert_true(_runner.is_battle_active(), "首击后敌人仍有 3 HP，战斗应继续")
+	assert_error_code(_runner.cancel_battle(), OK)
+
+	# 5c. 变长参数鸭子类型公式在真实战斗中正常参与计算并结算（atk=10 + 5 = 15）
+	var vararg_req := BattleRequest.create("enc:vararg_param", [_make_slime_enemy("s_va", 15, 3)], &"", &"vararg_ok")
+	assert_error_code(_runner.start_battle(vararg_req), OK)
+	var va_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(va_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_true(_runner.poll_completion())
+	assert_false(_runner.is_battle_active())
+	assert_eq(vararg_formula.call_count, 1, "变长参数公式应实际参与伤害计算")
+	assert_eq(_world.get_character("hero").xp, 24, "使用变长参数公式击败敌人后应正常结算")
+
+	# 6. 运行期返回值校验仍生效：签名合法但返回字符串的公式不得静默造成伤害
+	var rt_req := BattleRequest.create("enc:rt_bad", [_make_slime_enemy("s_rt", 15, 3)], &"", &"malformed_rt")
+	assert_error_code(_runner.start_battle(rt_req), OK)
+	var rt_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(rt_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), ERR_INVALID_DATA, "运行期畸形返回值必须被 _compute_damage_safe 拦截")
+	assert_error_code(_runner.cancel_battle(), OK)
+
+	# 7. 直接调用 BattleSession.start 同样在副作用前拦截不兼容 RefCounted 候选（含类型化字典输入），并接受合法类型化字典返回
+	var direct_sess := BulletTurnBattleSession.new()
+	var direct_req := BattleRequest.create("enc:direct_bad", [_make_slime_enemy("s_dir", 8, 2)])
+	direct_req.party = _world.get_party_members()
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidArgTypeFormula.new()), ERR_INVALID_PARAMETER)
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidTypedDictStrVarFormula.new()), ERR_INVALID_PARAMETER, "BattleSession.start 必须拒绝 Dictionary[String, Variant] 输入")
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidTypedDictStrIntFormula.new()), ERR_INVALID_PARAMETER, "BattleSession.start 必须拒绝 Dictionary[String, int] 输入")
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, typed_ret_formula), OK, "BattleSession.start 必须接受普通输入 + 类型化字典返回公式")
+	assert_true(direct_sess.is_active())
+	direct_sess.stop()
 	await tree.process_frame
