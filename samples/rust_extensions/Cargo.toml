@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
+# LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
+[package]
+name = "native_extension_samples"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot = { version = "=0.5.6", features = ["api-custom", "lazy-function-tables"] }
