@@ -14,7 +14,7 @@
 1. 「双方织星」保留方框、菱框和四角星的构图，正式母版采用 **B 方案「折叠织带」**。蓝色方框与青色菱框交替穿插，下层织带用深一档的色块表示，中心为实心青色四角星。图形无描边，背景透明，不含文字和第三方图形。色值与派生方法见[母版说明](../../brand/README.md)。
 2. 网页预览交付为品牌落地页加可玩沙盒，目标公开地址为 `https://starweave.cbnv.me/`，直接试玩入口为 `https://starweave.cbnv.me/game/`。维护者已配置 DNS，使其 CNAME 指向 `cybernova2333.github.io`。
 3. 本轮允许完成实现、按功能提交、双端普通推送，以及启用 GitHub Pages、配置预览变量、执行首次公开部署和公网验收。最终交付结论仍按仓库约定交由维护者验收确认。
-4. 阶段 C 的 `0.1.0` 标签、GitHub Release、中央文档站上线、CI 正式签名与 `0.2.0` 引擎代码施工仍不在本次授权内。
+4. 阶段 C 的 `0.1.0` 标签、GitHub Release、CI 正式签名与 `0.2.0` 引擎代码施工仍不在本次授权内。中央文档站接入原约定为首版 Release 后独立事项，后由维护者改定为“参考其他项目的做法”立即接入，替代范围见 [ADR-0021](ADR-0021-central-docs-snapshot-and-commit-body-standard.md)。
 
 ## 二、品牌标识归属与派生边界
 
@@ -22,7 +22,7 @@
 - `README.md` 与 `README.en.md` 顶部展示品牌 PNG；`docs-site/public/` 保存文档站实际使用的派生文件，导航 Logo、首页 Hero、favicon 与 Apple Touch 图标从同一母版派生。派生文件与母版的同源关系由自动化测试核验。
 - 标识按 `AGPL-3.0-only` 与附加条款第五、八条提供，登记在 `ASSETS_LICENSES.md` 第四分区与 `THIRD_PARTY_NOTICES.md`；实际 AI 辅助工具登记在第二分区，不标注同意状态、不推定版权。
 - **不改动已冻结原生交付**：`addons/`、`plugin.cfg`、`project.godot` 的 `config/icon`、`samples/sandbox/assets/icon.svg`、`tools/export_sandbox_release.py` 与六份冻结发行原件均保持不变。`plugin.cfg` 没有品牌图标字段，不为展示 Logo 向插件运行期或编辑器入口加代码。现有沙盒图标 `A-06` 保留为沙盒应用图标；新品牌标识单独登记。未来若要替换原生沙盒应用图标，另立小步评估，不混入本次交付。
-- **根级台账注入与标签基线约束（实测确认）**：`build_release_package.py` 打包时会把根目录 `ASSETS_LICENSES.md` 和 `THIRD_PARTY_NOTICES.md` 注入插件 ZIP。为合规登记新品牌与字体而更新这两份根文件后，冻结 ZIP 文件本身及其 `.sha256` 不变，但**后续 main 工作树**对旧冻结 ZIP 运行 `--verify-source` 会在这 2 个注入条目上不同（其余 `212/214` 相同，`addons/` 内 `207` 个插件源码文件全部零差异）。因此后续阶段 C 的 `v0.1.0` 标签不能不加选择地落在已改注入台账的 `main` HEAD 上：若坚持沿用冻结候选 ZIP，标签必须落在注入台账未变的提交快照；本轮已实测 `c9996113d215b0c766c5e129e964c6afc8461bda`（品牌台账修改前、仅含 ADR-0020 与设计文档的提交）对该冻结 ZIP 通过 `214/214`，且其三套原生构建输入仍保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。若维护者未来希望标签包含后续台账/品牌文档并同时通过当前源码 `--verify-source`，则须另行授权重打候选包与受影响验收，不在本轮处理。
+- **根级台账注入与标签基线约束（实测确认）**：`build_release_package.py` 打包时会把根目录 `ASSETS_LICENSES.md` 和 `THIRD_PARTY_NOTICES.md` 注入插件 ZIP。为合规登记新品牌与字体而更新这两份根文件后，冻结 ZIP 文件本身及其 `.sha256` 不变，但**后续 main 工作树**对旧冻结 ZIP 运行 `--verify-source` 会在这 2 个注入条目上不同（其余 `212/214` 相同，`addons/` 内 `207` 个插件源码文件全部零差异）。因此后续阶段 C 的 `v0.1.0` 标签不能不加选择地落在已改注入台账的 `main` HEAD 上：若坚持沿用冻结候选 ZIP，标签必须落在注入台账未变的提交快照；本轮已实测 `3b0a9336d2e5415f6a39784373e43f9a546de3f7`（品牌台账修改前、仅含 ADR-0020 与设计文档的提交；历史正文重写后与原 `c9996113d2` 同一 tree SHA）对该冻结 ZIP 通过 `214/214`，且其三套原生构建输入仍保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。若维护者未来希望标签包含后续台账/品牌文档并同时通过当前源码 `--verify-source`，则须另行授权重打候选包与受影响验收，不在本轮处理。
 
 ## 三、网页预览构建边界
 
@@ -62,11 +62,11 @@ flowchart LR
 ## 五、外部上线与元数据回填顺序
 
 1. 代码在本地通过全量三层门禁、Python 工具测试、真实 Web 构建与 Chromium 本地验收、双语文档链接检查及受影响范围的独立只读复审。
-2. 按功能拆为可读中文 Conventional Commits 并普通推送到 GitHub 与 CNB；推送前只读确认 `DOCS_SNAPSHOT_ENABLED` 不会意外触发中央文档快照，不跳过 hooks、不 force-push。
+2. 按功能拆为可读中文 Conventional Commits（正文分段规范见 ADR-0021）并推送到 GitHub 与 CNB；涉及中央自动快照机制变更前先只读核对当前 `docs-pages.yml` 触发条件（`DOCS_SNAPSHOT_ENABLED` 变量门槛已由 ADR-0021 替代），不跳过 hooks。
 3. 通过 GitHub API 启用 `build_type: workflow` 的 Pages，登记自定义域名 `starweave.cbnv.me`；确认 DNS CNAME 已指向 `cybernova2333.github.io` 后等待 GitHub 证书状态为 `approved`，再开启 `https_enforced`。
 4. 设置仓库变量 `WEB_PREVIEW_ENABLED=true`，手动运行 `web_preview.yml` 并传 `deploy=true`；等待 `build → verify → deploy → verify_public` 全链成功，并在本地独立复核 `https://starweave.cbnv.me/`、`/game/`、证书与构建清单。
 5. 公网地址真实可访问后，才在双语 README、产品指南首页、`meta.json`、`.github/repo-standard.json` 回填预览链接，并修正早期“尚未真实 commit/push”的过时状态文字。随后重新提交、双端推送，并再执行一次正式工作流使线上版本对应最新提交。
-6. 完成以上步骤后停在维护者验收节点。后续 `v0.1.0` 标签位置、中央文档站与 Release 公开仍需单独授权。若沿用冻结候选 ZIP，`v0.1.0` 标签应选择经隔离快照实测 `--verify-source` 为 `214/214` 的台账未变提交（本轮已验证 `c9996113d215b0c766c5e129e964c6afc8461bda`），不能直接把已更新两份注入台账的 `main` HEAD 当作无需重打包就能通过 214/214 的发布源。网页预览产物本身使用包含最新许可台账的临时包，仅作预览，不作为 `0.1.0` 正式插件发行包。
+6. 完成以上步骤后停在维护者验收节点。后续 `v0.1.0` 标签位置与 GitHub Release 公开仍需单独授权（中央文档站接入顺序已由 ADR-0021 改定）。若沿用冻结候选 ZIP，`v0.1.0` 标签应选择经隔离快照实测 `--verify-source` 为 `214/214` 的台账未变提交（本轮已验证 `3b0a9336d2e5415f6a39784373e43f9a546de3f7`），不能直接把已更新两份注入台账的 `main` HEAD 当作无需重打包就能通过 214/214 的发布源。网页预览产物本身使用包含最新许可台账的临时包，仅作预览，不作为 `0.1.0` 正式插件发行包。
 
 ## 六、对既有决定的影响
 

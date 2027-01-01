@@ -9,23 +9,23 @@ Step 0 至 Step 5 与首版发布前 **批 P1、批 P2、批 P3a、批 P3b、批
 ### 验收条件与不变边界
 
 - **品牌落位**：`brand/` 保存透明 SVG/PNG 母版、色彩与生成来源说明及 `.gdignore`；中英 README 顶部、文档站导航 Logo、首页 Hero、favicon 与 touch 图标使用同源派生；`A-06` 保留为原沙盒图标，新标识与字体分别按许可登记。
-- **原生零漂移与标签基线**：`addons/`、`plugin.cfg`、原生 `project.godot`、`samples/sandbox/` 和 `tools/export_sandbox_release.py` 不改；冻结候选 ZIP 与冻结发行摘要不变，三套原生构建输入对照保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。因根级 `ASSETS_LICENSES.md` 与 `THIRD_PARTY_NOTICES.md` 会被打包注入，台账合规更新后 main 对旧 ZIP 的 `--verify-source` 仅这 2 个注入项不同（`212/214` 相同，`addons/` 207 个源码文件零差异）；`v0.1.0` 标签若沿用冻结 ZIP 必须选在已验证 `214/214` 的台账未变提交（本轮 `c9996113d215b0c766c5e129e964c6afc8461bda` 已实测通过），标签本身仍待另行授权。
+- **原生零漂移与标签基线**：`addons/`、`plugin.cfg`、原生 `project.godot`、`samples/sandbox/` 和 `tools/export_sandbox_release.py` 不改；冻结候选 ZIP 与冻结发行摘要不变，三套原生构建输入对照保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。因根级 `ASSETS_LICENSES.md` 与 `THIRD_PARTY_NOTICES.md` 会被打包注入，台账合规更新后 main 对旧 ZIP 的 `--verify-source` 仅这 2 个注入项不同（`212/214` 相同，`addons/` 207 个源码文件零差异）；`v0.1.0` 标签若沿用冻结 ZIP 必须选在已验证 `214/214` 的台账未变提交（本轮 `3b0a9336d2e5415f6a39784373e43f9a546de3f7` 已实测通过，其 tree 与旧 `c9996113d2` 完全相同），标签本身仍待另行授权。
 - **真实 Web 可玩**：单线程、无 GDExtension 的 Web 导出在 `game/` 输出；隔离工程开启 ETC2/ASTC 并使用已登记的 OFL CJK 子集解决 Web 中文方框。桌面键盘完成开始、移动、存档、跨重载持久化、读档（回存位置与备份证据）和许可视图翻页检查；触控上下文以真实 `touchscreen.tap` 完成落地页进入、开始游戏与虚拟 `C` 键打开菜单，两者均为零页面与 console error。
-- **安全与权限**：工作流只手动触发，默认不部署；`GOV-005` 只放行指定 `deploy` Job 的 `contents: read`、`pages: write`、`id-token: write`，工具测试覆盖反例。外部上线先确认 `DOCS_SNAPSHOT_ENABLED` 不意外触发中央站，再配置 Pages 自定义域名、证书与 HTTPS，公网哈希与浏览器复验通过后才回填公开入口链接。
-- **交付口径**：完成全部本地与线上验证并经独立只读复审后，路线图状态置为 `待确认` 等待维护者签收，不由实现方自行标为 `已验收`。`v0.1.0` 标签、GitHub Release、中央文档站上线、正式签名 CI 与 `0.2.0` 施工仍需另行授权。
+- **安全与权限**：网页预览工作流只手动触发，默认不部署；`GOV-005` 只放行指定 `deploy` Job 的 `contents: read`、`pages: write`、`id-token: write`，工具测试覆盖反例。预览 Pages 自定义域名、证书、HTTPS 与首次公网部署已完成；中央文档站按 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md) 采用与兄弟项目一致的来源快照自动发布机制（替代 `DOCS_SNAPSHOT_ENABLED` 变量门槛与首版 Release 后再接入的顺序）。
+- **交付口径**：完成全部本地与线上验证并经独立只读复审后，路线图状态置为 `待确认` 等待维护者签收，不由实现方自行标为 `已验收`。`v0.1.0` 标签、GitHub Release 正式公开、正式签名 CI 与 `0.2.0` 施工仍需另行授权；中央文档站按 ADR-0021 接入。
 
 ## 阶段 C 外部发布状态（发布准备已验收，实际执行待授权）
 
-阶段 C 发布准备已完成定向纠偏、真实 Git 提交归档演练和全量复验。仓库整理后的功能提交已经真实执行 `git commit` 并推送到 GitHub 与 CNB；尚未执行的是 `v0.1.0` 附注标签、GitHub Release 创建与产物上传、GitHub Secrets/Actions 正式签名流水线启用及中央文档站公开发布，以上均须维护者对实际执行范围另行明确授权。
+阶段 C 发布准备已完成定向纠偏、真实 Git 提交归档演练和全量复验。仓库整理后的功能提交已经真实执行 `git commit` 并推送到 GitHub 与 CNB（含按维护者授权重写的 51 条非规范正文历史，经 `--force-with-lease` 同步双端，提交树不变）；尚未执行的是 `v0.1.0` 附注标签、正式 GitHub Release 创建与产物上传、GitHub Secrets/Actions 正式签名流水线启用，以上均须维护者对实际执行范围另行明确授权。中央文档站接入已由维护者按“参考其他项目的做法”另行授权，执行顺序见 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md)。
 
-> 状态区分：**首版原生发行候选与发布准备已验收**，但**阶段 C 外部正式发布尚未执行**——六份最终拟公开发行原件保持冻结不重建不重签（历史构建输入对照如实记录为桌面 `258/260`、Android Release 与临时 `orient6` 各 `259/260`，差异仅涉及构建后更新且不进入 Godot 导出产物的 `RELEASE_BUILD.md` 及桌面排除的 `ANDROID_TEMPLATE_NOTICES.txt`）；Linux 实体手柄与 macOS 实体音频/Apple Silicon 硬件继续维持公开已知硬件待验边界（不阻断 `0.1.0`）；中央文档站（`https://docs.cbnv.me/starweave/`）仅完成仓外隔离预检且**尚未公开上线**；随包双语说明指向 `v0.1.0` 标签的 GitHub 远程指南链接与实际锚点须在公开发布前逐条核验；`0.2.0` 版本切换与引擎新功能代码施工尚未启动。
+> 状态区分：**首版原生发行候选与发布准备已验收**，但**阶段 C 正式外部发布尚未执行**——六份最终拟公开发行原件保持冻结不重建不重签（历史构建输入对照如实记录为桌面 `258/260`、Android Release 与临时 `orient6` 各 `259/260`，差异仅涉及构建后更新且不进入 Godot 导出产物的 `RELEASE_BUILD.md` 及桌面排除的 `ANDROID_TEMPLATE_NOTICES.txt`）；Linux 实体手柄与 macOS 实体音频/Apple Silicon 硬件继续维持公开已知硬件待验边界（不阻断 `0.1.0`）；中央文档站（`https://docs.cbnv.me/starweave/`）按 ADR-0021 顺序接入（机器预发布快照 `docs-snapshots` 不属于正式 `v0.1.0` Release，线上上线状态以最终实测与回执记录为准）；随包双语说明指向 `v0.1.0` 标签的 GitHub 远程指南链接与实际锚点须在公开发布前逐条核验；`0.2.0` 版本切换与引擎新功能代码施工尚未启动。
 
 ### 阶段 C 发布准备定向复核（已验收 · 未执行外部发布）
 
 - **Git 对象字节一致性**：仅对 Kenney CC0 许可原件增加精确 `.gitattributes -text` 例外，第三方原件未修改。六组隔离提交均通过真实 pre-commit 暂存快照和 commit-msg 检查；确认最终索引树与 `HEAD^{tree}` 一致后，以 `git archive HEAD` 导出实际提交快照，全部 `453/453` 个 Git 文件与预期工作区逐字节一致。许可原件在快照中为 `605 B`，`SHA-256 = ecb50277ad7df30022cbea18a22fe485b025f89f2a35dceb29213fdc3306c9a0`，并与实际包含它的五份冻结发行原件一致。
 - **提交分组与中间快照**：六组实际文件数为 `22 / 87 / 53 / 55 / 63 / 12`；混编样例及验证脚本已前移至第 5 组，第 5 组自身真实提交归档即通过双语链接 `213/213`，不再依赖第 6 组补目标。全部 8 份源 `*.import` 保留，`dist/`、`.godot/` 与 `.import/` 缓存均未入仓。
 - **历史输入与全量验证**：从真实 Git 快照重建构建输入，桌面与历史清单逐字节匹配 `258/260`，Android Release 和 `orient6` 各 `259/260`，差异仍仅为已确认的 `RELEASE_BUILD.md` 与桌面排除的 `ANDROID_TEMPLATE_NOTICES.txt`。Tier 1 零问题，Tier 2 `135/135`，Tier 3 `27` 套件、`189/189` 用例、`8503` 断言，Python 工具 `62/62`，双语链接 `213/213`，插件 ZIP 源码一致性 `214/214`，六份冻结原件摘要 `6/6` 全部通过。
-- **执行时机与统计口径**：首次实际推送 `main` 前必须只读确认 `DOCS_SNAPSHOT_ENABLED`，无法确认则暂停推送；中央站正式预检和上线仍在首版 Release 后独立执行，获批后除开启变量还须显式运行一次 `skip_deploy=false` 并等待部署。`258/260`、`259/260` 仅表示历史构建输入匹配数，`214/214` 仅表示插件 ZIP 与发布源码一致性，实际归档内容仍以既有归档检查和导出证据为准。
+- **执行时机与统计口径**：中央站接入改按 ADR-0021 执行——先在中央清单登记并把来源固定 SHA 指到含登记的中央提交（单独推送且保留旧门槛防误发），再跑 `skip_deploy=true` 真实远端预检，预检通过且启用自动条件后由 `main` 推送触发正式发布并核验线上回执；来源 `docs-snapshots` 预发布机器快照与正式 `v0.1.0` Release 严格区分。`258/260`、`259/260` 仅表示历史构建输入匹配数，`214/214` 仅表示插件 ZIP 与发布源码一致性，实际归档内容仍以既有归档检查和导出证据为准。
 
 ### 批 P3c 交付与复验（已验收 · 批 P3 整体与首版发布前 P1–P3 仓库内收口）
 
