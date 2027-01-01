@@ -417,6 +417,12 @@ func commit_from_staging(staging: WorldState) -> Error:
 	return OK
 
 
+## 将当前世界状态实例恢复为干净初始态，保持对象引用有效并与 import_dict 共用实现。
+## 仅重置本实例数据，不触碰任务执行器、跨周目档案、活动地图或磁盘存档。
+func reset() -> void:
+	import_dict({})
+
+
 ## 事务性恢复：全部字段均计入 MAX_TOTAL_JSON_NODES 总额预算，校验通过后才整体替换当前状态。
 func import_dict(data: Dictionary) -> Error:
 	var chars_raw: Variant = data.get("characters", {})

@@ -144,3 +144,40 @@ func test_total_node_budget_and_commit_from_staging_signal_reentrancy() -> void:
 	assert_error_code(w2.commit_from_staging(staging), OK)
 	w2.flag_changed.disconnect(on_flag_changed)
 	assert_eq(seen_events, ["a=2", "b=2"], "回调修改 b 仅应发射一次信号，不得与旧差异循环重复")
+
+
+func test_reset_restores_initial_state_in_place_without_touching_external_state() -> void:
+	var world := WorldState.new()
+	var meta := MetaProfile.new()
+	assert_error_code(meta.set_flag("cleared_once", true), OK)
+
+	var hero := CharacterRecord.create("base:hero", "旅人", 24, 15)
+	assert_error_code(world.upsert_character(hero), OK)
+	assert_error_code(world.set_party_order(PackedStringArray(["base:hero"])), OK)
+	assert_error_code(world.add_item("base:herb", 3), OK)
+	assert_error_code(world.set_flag("cave_unlocked", true), OK)
+	assert_error_code(world.set_room_value("base:village", "lantern_lit", true), OK)
+	assert_error_code(world.set_location(LocationRecord.create("base:cavern", "west", {"x": 120, "y": 40})), OK)
+	assert_error_code(world.set_custom_section("stats", {"steps": 42}), OK)
+
+	var same_ref := world
+	var sig_hits: Array[String] = []
+	world.flag_changed.connect(func(fid: String, _v: Variant) -> void: sig_hits.append(fid))
+
+	world.reset()
+
+	assert_eq(world, same_ref, "reset 必须保持原有 WorldState 实例引用有效")
+	assert_eq(world.get_party_ids(), PackedStringArray(), "reset 后队伍列表应为空")
+	assert_eq(world.get_character("base:hero"), null, "reset 后角色表应清空")
+	assert_eq(world.get_item_count("base:herb"), 0, "reset 后背包应清空")
+	assert_eq(world.get_flag("cave_unlocked", false), false, "reset 后剧情旗标应清空")
+	assert_eq(world.get_room_value("base:village", "lantern_lit", false), false, "reset 后房间状态应清空")
+	assert_eq(world.get_location().map_id, "", "reset 后当前位置应恢复空记录")
+	assert_true(world.get_custom_section("stats").is_empty(), "reset 后自定义扩展段应清空")
+	assert_eq(world.get_total_json_nodes(), 4, "reset 后节点预算计数应准确回到初始值 4")
+	assert_eq(sig_hits, [], "reset 共用 import_dict 静默语义，不发出半成品中间信号")
+	assert_eq(meta.get_flag("cleared_once", false), true, "WorldState.reset 绝不得触碰 MetaProfile")
+
+	# 重置后原有信号连接与正常写入能力保持完整可用
+	assert_error_code(world.set_flag("after_reset", true), OK)
+	assert_eq(sig_hits, ["after_reset"], "reset 后既有信号监听应保持有效")
