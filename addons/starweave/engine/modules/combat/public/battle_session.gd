@@ -33,7 +33,12 @@ func start(
 		return ERR_INVALID_PARAMETER
 	if request == null or not request.is_valid():
 		return ERR_INVALID_PARAMETER
-	if damage_formula == null or not is_instance_valid(damage_formula) or not damage_formula.has_method("compute_damage"):
+	if damage_formula == null or not is_instance_valid(damage_formula):
+		return ERR_INVALID_PARAMETER
+	if damage_formula is RefCounted:
+		if not DamageFormulaPolicy.is_valid_formula(damage_formula as RefCounted):
+			return ERR_INVALID_PARAMETER
+	elif not damage_formula.has_method("compute_damage"):
 		return ERR_INVALID_PARAMETER
 	if request.party.is_empty():
 		return ERR_INVALID_DATA
@@ -146,6 +151,24 @@ func get_party_snapshot() -> Array[CharacterRecord]:
 
 func get_inventory_snapshot() -> Dictionary:
 	return LocationRecord.deep_clone_json_value(_inventory)
+
+
+## 只读查询当前战斗是否允许逃跑（纯只读、零副作用）。
+func is_flee_allowed() -> bool:
+	return _active and _request != null and _request.allow_flee
+
+
+## 只读查询本场战斗背包中剩余数量 > 0 且配置了有效战斗效果的物品 ID（稳定字典序）。
+func get_usable_item_ids() -> PackedStringArray:
+	if not _active or _request == null:
+		return PackedStringArray()
+	var keys: Array[String] = []
+	for k in _inventory:
+		var ks := String(k)
+		if int(_inventory[k]) > 0 and _request.item_effects.has(ks):
+			keys.append(ks)
+	keys.sort()
+	return PackedStringArray(keys)
 
 
 func build_result() -> BattleResult:

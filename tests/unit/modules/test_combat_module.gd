@@ -19,6 +19,131 @@ class DuckTypedDoubleDamageFormula:
 		return {"ok": true, "damage": dmg, "is_critical": not guarding}
 
 
+## 带额外可选参数的合法鸭子类型伤害公式（ADR-0019 明确允许单参调用）。
+class DuckTypedOptionalParamFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(context: Dictionary, bonus: int = 3) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": maxi(1, int(context.get("atk", 0)) + bonus), "is_critical": false}
+
+
+## 带可选首参与无类型 Variant 签名/无返回注解的合法鸭子类型公式。
+class DuckTypedVariantUntypedFormula:
+	extends RefCounted
+
+	func compute_damage(context = {}):
+		var atk := int((context as Dictionary).get("atk", 1)) if context is Dictionary else 1
+		return {"ok": true, "damage": maxi(1, atk), "is_critical": false}
+
+
+## 显式声明 Variant 返回的合法鸭子类型公式。
+class DuckTypedExplicitVariantReturnFormula:
+	extends RefCounted
+
+	func compute_damage(context: Dictionary) -> Variant:
+		return {"ok": true, "damage": maxi(1, int(context.get("atk", 1)) + 2), "is_critical": false}
+
+
+## 变长参数合法鸭子类型公式。
+class DuckTypedVarargFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(...args: Array) -> Dictionary:
+		call_count += 1
+		var ctx: Dictionary = args[0] if (not args.is_empty() and args[0] is Dictionary) else {}
+		return {"ok": true, "damage": maxi(1, int(ctx.get("atk", 2)) + 5), "is_critical": false}
+
+
+## 明显不兼容候选：静态方法、0 参、双必填参、参数类型不符、返回类型不符与 void 返回。
+class InvalidStaticFormula:
+	extends RefCounted
+
+	static func compute_damage(_context: Dictionary) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidZeroArgFormula:
+	extends RefCounted
+
+	func compute_damage() -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidTwoRequiredArgsFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary, _required_bonus: int) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidArgTypeFormula:
+	extends RefCounted
+
+	func compute_damage(_atk: int) -> Dictionary:
+		return {"ok": true, "damage": 1, "is_critical": false}
+
+
+class InvalidReturnTypeFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary) -> int:
+		return 1
+
+
+class InvalidVoidReturnFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary) -> void:
+		pass
+
+
+## 普通 Dictionary 输入、返回类型化字典 Dictionary[String, Variant] 的合法鸭子类型公式。
+class DuckTypedTypedDictReturnFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary) -> Dictionary[String, Variant]:
+		call_count += 1
+		var out: Dictionary[String, Variant] = {"ok": true, "damage": 5, "is_critical": false}
+		return out
+
+
+## 不兼容候选：输入要求类型化字典 Dictionary[String, Variant] 或 Dictionary[String, int]，
+## Godot 4.8 运行时无法以普通 Dictionary 调用，必须在装配/开战前拦截。
+class InvalidTypedDictStrVarFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary[String, Variant]) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": 5, "is_critical": false}
+
+
+class InvalidTypedDictStrIntFormula:
+	extends RefCounted
+
+	var call_count: int = 0
+
+	func compute_damage(_context: Dictionary[String, int]) -> Dictionary:
+		call_count += 1
+		return {"ok": true, "damage": 5, "is_critical": false}
+
+
+## 签名合法但运行期返回畸形值的候选，验证仍保留运行期安全检查。
+class RuntimeMalformedReturnFormula:
+	extends RefCounted
+
+	func compute_damage(_context: Dictionary):
+		return "not_a_dictionary"
+
+
 ## 自定义结算策略：逃跑时不扣除本场消耗道具，其余沿用默认规则。
 class KeepItemsOnFleePolicy:
 	extends BattleSettlementPolicy
@@ -1517,4 +1642,403 @@ func test_issue4_default_defeated_skips_world_commit_while_custom_defeat_commits
 	assert_eq(cw.get_character("hero").xp, 12)
 	r_custom.free()
 	ext_host.free()
+	await tree.process_frame
+
+
+func test_adr0013_presentation_readonly_queries_and_duel_cursor_navigation() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var bullet_mode := BulletTurnBattleSession.new()
+	var duel_mode := MinimalDuelBattleSession.new()
+	var mode_set := ImplementationSet.new(bullet_mode)
+	assert_error_code(mode_set.add(&"duel", duel_mode), OK)
+	assert_error_code(_host.start([mode_set]), OK)
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+	assert_error_code(_runner.bind_battle_mode_set(mode_set), OK)
+
+	# 1. BulletTurnBattleSession 只读查询：is_flee_allowed / get_usable_item_ids / get_submenu_options / get_active_bullet_positions
+	var req := BattleRequest.create(
+		"enc:query_test",
+		[_make_slime_enemy("slime_a", 15, 2), _make_slime_enemy("slime_b", 12, 3)],
+		&""
+	)
+	req.allow_flee = false
+	req.item_effects = {
+		"item:candy": {"heal_hp": 5},
+		"item:alpha": {"heal_hp": 3},
+		"item:zero_stock": {"heal_hp": 9},
+	}
+	assert_error_code(_world.add_item("item:alpha", 2), OK)
+	assert_error_code(_world.add_item("item:key_nonbattle", 1), OK)
+	assert_error_code(_runner.start_battle(req), OK)
+	var b_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_false(b_sess.is_flee_allowed(), "allow_flee=false 时 is_flee_allowed() 须返回 false")
+	var usable := b_sess.get_usable_item_ids()
+	assert_eq(usable, PackedStringArray(["item:alpha", "item:candy"]), "可用物品须过滤 0 库存与无战斗效果物品并按字典序返回")
+
+	# FIGHT 子菜单选项与存活敌人一致，且修改返回字典不影响内部状态
+	var fight_opts := b_sess.get_submenu_options()
+	assert_eq(fight_opts.size(), 2, "FIGHT 子菜单应列出 2 名存活敌人")
+	assert_eq(String(fight_opts[0]["id"]), "slime_a")
+	assert_eq(int(fight_opts[1]["target_index"]), 1)
+	fight_opts[0]["hp"] = 9999
+	assert_eq(int(b_sess.get_enemies_snapshot()[0]["hp"]), 15, "修改 get_submenu_options 返回值不得污染内部敌人状态")
+
+	# 切到 ITEM 与 MERCY（allow_flee=false 时 MERCY 仅含 spare）
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(b_sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	var item_opts := b_sess.get_submenu_options()
+	assert_eq(item_opts.size(), 2)
+	assert_eq(String(item_opts[0]["id"]), "item:alpha")
+	assert_eq(int(item_opts[0]["count"]), 2)
+	assert_eq(String(item_opts[1]["id"]), "item:candy")
+
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(b_sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	var mercy_opts := b_sess.get_submenu_options()
+	assert_eq(mercy_opts.size(), 1, "allow_flee=false 时 MERCY 仅提供 spare")
+	assert_eq(String(mercy_opts[0]["id"]), "spare")
+
+	# 切回 FIGHT 并进入弹幕阶段验证 get_active_bullet_positions() 与只读隔离
+	assert_eq(b_sess.get_active_bullet_positions().size(), 0, "非弹幕阶段活动弹幕坐标数组应为空")
+	assert_error_code(b_sess.submit_player_action(BulletTurnBattleSession.Command.ACT, 0, "compliment"), OK)
+	assert_error_code(b_sess.advance_dialogue(), OK)
+	assert_error_code(b_sess.advance_dialogue(), OK)
+	assert_eq(b_sess.get_phase(), BulletTurnBattleSession.Phase.BULLET_PHASE)
+	var before_cnt := b_sess.get_active_bullet_positions().size()
+	assert_error_code(b_sess.spawn_custom_bullet(Vector2(12.0, -18.0), Vector2(0.0, 20.0), 2), OK)
+	var pos_list := b_sess.get_active_bullet_positions()
+	assert_eq(pos_list.size(), before_cnt + 1, "注入弹幕后坐标数量应同步增加")
+	assert_true(pos_list[pos_list.size() - 1].is_equal_approx(Vector2(12.0, -18.0)), "应返回精确的局部弹幕坐标")
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_eq(b_sess.get_submenu_options().size(), 0, "停止战斗后子菜单选项应为空")
+	assert_eq(b_sess.get_usable_item_ids().size(), 0, "停止战斗后 get_usable_item_ids 应返回空数组")
+
+	# 2. MinimalDuelBattleSession 内置光标导航（数字键 + 虚拟摇杆滞回 + 去重 + 100% 兼容初始确认即攻击）
+	var duel_req := BattleRequest.create("enc:duel_nav", [_make_slime_enemy("warden", 30, 4, 1)], &"duel")
+	duel_req.allow_flee = true
+	duel_req.item_effects = {"item:candy": {"heal_hp": 6}}
+	assert_error_code(_runner.start_battle(duel_req), OK)
+	var d_sess := _runner.get_active_session() as MinimalDuelBattleSession
+	assert_true(d_sess.is_flee_allowed(), "allow_flee=true 时对决会话 is_flee_allowed() 须为 true")
+	assert_eq(d_sess.get_selected_action_index(), 0, "初始光标必须默认指向 0（strike）以 100% 兼容既有契约")
+	var d_acts := d_sess.get_duel_actions()
+	assert_eq(d_acts.size(), 5, "存在 1 种可用物品且允许逃跑时应列出 strike/guard/item/spare/flee 共 5 项")
+	assert_eq(d_acts[0]["action_id"], &"strike")
+	assert_eq(d_acts[1]["action_id"], &"guard")
+	assert_eq(d_acts[2]["action_id"], &"item")
+	assert_eq(d_acts[3]["action_id"], &"spare")
+	assert_eq(d_acts[4]["action_id"], &"flee")
+
+	# 键盘右移一次（数字键同时更新 move_vector，必须只移动 1 格而非 2 格！）-> 选中 guard -> 确认执行 guard（仅消耗 1 回合）
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(d_sess.get_selected_action_index(), 1, "单次右键不得因数字键与方向向量双重触发跳过 guard")
+	var hp_before_guard := d_sess.get_party_snapshot()[0].hp
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_last_action_log(), "guard", "选中 guard 按确认应只执行 guard 而非默认 strike")
+	assert_eq(d_sess.get_turns_elapsed(), 1, "单次确认键最多消耗 1 个回合")
+	assert_eq(int(d_sess.get_enemies_snapshot()[0]["hp"]), 30, "执行 guard 不得附带默认 strike 伤害")
+	assert_true(bool(d_sess.get_enemies_snapshot()[0]["can_spare"]), "guard 应推进饶恕进度至可饶恕")
+	assert_true(d_sess.get_party_snapshot()[0].hp < hp_before_guard, "敌人反击应正常扣血")
+
+	# 虚拟摇杆向右推到 0.9 持续多帧仅步进 1 格至 item -> 回中 -> 按确认使用 item:candy 回血
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	for _i in range(6):
+		_runner.step_physics(0.016)
+	assert_eq(d_sess.get_selected_action_index(), 2, "虚拟摇杆长推仅应步进 1 格至 item")
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_last_action_log(), "item:item:candy", "对决菜单选中 item 按确认应使用对应药草")
+	assert_eq(d_sess.get_turns_elapsed(), 2, "使用物品仅消耗 1 回合")
+
+	# 摇杆推右至 spare 并按确认饶恕结束对决并自动统一结算
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	assert_eq(d_sess.get_selected_action_index(), 3, "应选中 spare")
+	assert_true(bool(d_sess.get_duel_actions()[3]["any_can_spare"]), "spare 项应反映当前可饶恕状态")
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_false(_runner.is_battle_active(), "确认饶恕后 BattleRunner 应自动完成单次统一结算并结束战斗")
+	assert_eq(_world.get_item_count("item:candy"), 2, "结算后应同步扣除消耗的 1 个糖果")
+	assert_eq(_world.get_item_count("currency:gold"), 23, "饶恕胜利应结算金币奖励")
+
+	# 再次验证：开战后直接按 CANCEL 仍直接逃跑；当焦点被上层菜单占用时虚拟摇杆与确认均不生效
+	var duel_req2 := BattleRequest.create("enc:duel_cancel", [_make_slime_enemy("warden2", 30, 4, 1)], &"duel")
+	duel_req2.allow_flee = true
+	assert_error_code(_runner.start_battle(duel_req2), OK)
+	var menu_owner := Node.new()
+	_stage.add_child(menu_owner)
+	var menu_tok := _focus.push_context(&"menu", menu_owner)
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_selected_action_index(), 0, "上层菜单占用焦点时虚拟摇杆不得改变对决光标")
+	assert_eq(d_sess.get_turns_elapsed(), 0, "上层菜单占用焦点时不得提交对决回合")
+	assert_error_code(_focus.pop_token(menu_tok), OK)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_false(_runner.is_battle_active(), "allow_flee=true 时按 CANCEL 应直接逃跑并结束战斗")
+
+	# 3. 对决边界：allow_flee=false 按 CANCEL 不逃跑、用完最后一件道具光标安全收缩、halt_input 清除摇杆锁存
+	var duel_req3 := BattleRequest.create("enc:duel_edge", [_make_slime_enemy("warden3", 30, 4, 1)], &"duel")
+	duel_req3.allow_flee = false
+	duel_req3.item_effects = {"item:one_shot": {"heal_hp": 4}}
+	assert_error_code(_world.add_item("item:one_shot", 1), OK)
+	assert_error_code(_runner.start_battle(duel_req3), OK)
+	var d_edge := _runner.get_active_session() as MinimalDuelBattleSession
+	assert_false(d_edge.is_flee_allowed())
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_true(_runner.is_battle_active(), "allow_flee=false 时按 CANCEL 不得逃跑")
+	# 初始 4 项 [strike, guard, item, spare]：先移到末尾 spare(3)，再通过代码消耗最后 1 个物品，光标须安全收缩到新末尾(2)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_LEFT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_LEFT, false)
+	assert_eq(d_edge.get_selected_action_index(), 3, "左移回绕应停在末尾 spare(3)")
+	assert_error_code(d_edge.submit_duel_action(&"item", 0, "item:one_shot"), OK)
+	assert_eq(d_edge.get_duel_actions().size(), 3, "用完最后一件可用道具后动作列表应收敛为 3 项")
+	assert_eq(d_edge.get_selected_action_index(), 2, "动作列表缩短后末尾光标必须安全收缩至 2")
+	# 摇杆推右触发一次步进后调用 halt_input()，再次推右应能立即步进（证明锁存已清零）
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	assert_eq(d_edge.get_selected_action_index(), 0)
+	d_edge.halt_input()
+	_runner.step_physics(0.016)
+	assert_eq(d_edge.get_selected_action_index(), 1, "halt_input 清空摇杆锁存后应可再次步进")
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_eq(d_edge.get_usable_item_ids().size(), 0)
+	await tree.process_frame
+
+
+func test_bullet_session_select_command_direct_selection_guards_and_input_parity() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+
+	var req := BattleRequest.create("enc:select_cmd", [{
+		"id": "slime",
+		"display_name": "史莱姆",
+		"max_hp": 18,
+		"atk": 3,
+		"def": 0,
+		"dialogue_lines": ["咕噜"],
+		"bullet_duration_sec": 1.0,
+	}])
+	req.item_effects = {"item:candy": {"heal_hp": 5}}
+	req.allow_flee = true
+
+	var inactive_sess := BulletTurnBattleSession.new()
+	assert_error_code(inactive_sess.select_command(BulletTurnBattleSession.Command.MERCY, true), ERR_UNAVAILABLE, "未启动会话应拒绝 select_command")
+
+	assert_error_code(_runner.start_battle(req), OK)
+	var sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_true(sess != null)
+
+	# 1. PLAYER_MENU 下直接切换指令与展开/折叠子菜单，零回合消耗、零结算副作用
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.MERCY, false), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	assert_false(sess.is_in_submenu(), "open_submenu=false 时仅移动主指令光标不展开子菜单")
+	assert_eq(sess.get_turns_elapsed(), 0)
+	assert_true(_runner.is_battle_active())
+
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.ITEM, true), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	assert_true(sess.is_in_submenu(), "open_submenu=true 应展开对应子菜单")
+	assert_eq(sess.get_submenu_index(), 0)
+	assert_eq(sess.get_submenu_options().size(), 1)
+	assert_eq(sess.get_turns_elapsed(), 0, "仅展开子菜单绝不得消耗回合")
+	assert_eq(_world.get_item_count("item:candy"), 3, "仅展开子菜单绝不得消耗道具")
+
+	# 2. 非法枚举值返回 ERR_INVALID_PARAMETER 且保留当前菜单状态
+	assert_error_code(sess.select_command(99 as BulletTurnBattleSession.Command, true), ERR_INVALID_PARAMETER)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	assert_true(sess.is_in_submenu())
+
+	# 3. 与既有键盘/统一动作完全兼容：按 CANCEL 退回主菜单、按 RIGHT 切到 MERCY、再 select_command(ACT, true) 重置子菜单光标
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_false(sess.is_in_submenu())
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.ACT, true), OK)
+	assert_eq(sess.get_selected_command(), BulletTurnBattleSession.Command.ACT)
+	assert_true(sess.is_in_submenu())
+	assert_eq(sess.get_submenu_index(), 0)
+
+	# 4. 非 PLAYER_MENU 阶段（ENEMY_DIALOGUE 与 BULLET_PHASE）一律返回 ERR_BUSY
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(sess.get_phase(), BulletTurnBattleSession.Phase.ENEMY_DIALOGUE)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, true), ERR_BUSY, "敌人对白阶段必须拒绝 select_command")
+	assert_error_code(sess.advance_dialogue(), OK)
+	assert_eq(sess.get_phase(), BulletTurnBattleSession.Phase.BULLET_PHASE)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, true), ERR_BUSY, "弹幕躲避阶段必须拒绝 select_command")
+
+	# 5. 战斗结束后返回 ERR_UNAVAILABLE
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_error_code(sess.select_command(BulletTurnBattleSession.Command.FIGHT, false), ERR_UNAVAILABLE)
+	await tree.process_frame
+
+
+func test_damage_formula_signature_validation_preserves_flexible_duck_types_and_rejects_incompatible_candidates() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+
+	# 1. 合法候选：默认基类、普通鸭子类型、带额外可选参数、Variant/无返回注解、类型化字典返回、变长参数均须放行
+	var opt_formula := DuckTypedOptionalParamFormula.new()
+	var typed_ret_formula := DuckTypedTypedDictReturnFormula.new()
+	var vararg_formula := DuckTypedVarargFormula.new()
+	var bad_typed_sv := InvalidTypedDictStrVarFormula.new()
+	var bad_typed_si := InvalidTypedDictStrIntFormula.new()
+	assert_true(DamageFormulaPolicy.is_valid_formula(DamageFormulaPolicy.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedDoubleDamageFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(opt_formula))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedVariantUntypedFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(DuckTypedExplicitVariantReturnFormula.new()))
+	assert_true(DamageFormulaPolicy.is_valid_formula(typed_ret_formula), "普通 Dictionary 输入 + Dictionary[String, Variant] 返回必须放行")
+	assert_true(DamageFormulaPolicy.is_valid_formula(vararg_formula))
+	assert_true(DamageFormulaPolicy.is_valid_formula(RuntimeMalformedReturnFormula.new()), "签名合法的候选留待运行期核验返回值")
+
+	# 2. 不兼容候选：null、无方法、static、0参、双必填参、参数类型不符、类型化字典输入、返回类型不符、-> void 均须提前拒绝
+	assert_false(DamageFormulaPolicy.is_valid_formula(null))
+	assert_false(DamageFormulaPolicy.is_valid_formula(RefCounted.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidStaticFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidZeroArgFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidTwoRequiredArgsFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidArgTypeFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(bad_typed_sv), "Dictionary[String, Variant] 输入无法接收普通 Dictionary，必须拒绝")
+	assert_false(DamageFormulaPolicy.is_valid_formula(bad_typed_si), "Dictionary[String, int] 输入无法接收普通 Dictionary，必须拒绝")
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidReturnTypeFormula.new()))
+	assert_false(DamageFormulaPolicy.is_valid_formula(InvalidVoidReturnFormula.new()))
+
+	# 3a. 真实 GameRuntime.boot() 以不兼容类型化字典输入作为默认候选时必须在启动期失败并完整回滚，不发布半初始化实例
+	for bad_default_impl in [InvalidTypedDictStrVarFormula.new(), InvalidTypedDictStrIntFormula.new()]:
+		var bad_rt := GameRuntime.new()
+		_stage.add_child(bad_rt)
+		var bad_cfg := RuntimeBootConfig.new()
+		bad_cfg.enable_virtual_controls = false
+		bad_cfg.enable_audio = false
+		bad_cfg.enable_transition = false
+		bad_cfg.enable_camera = false
+		bad_cfg.enable_dialogue = false
+		bad_cfg.enable_gameplay_flow = false
+		bad_cfg.damage_formula_set = ImplementationSet.new(bad_default_impl)
+		assert_error_code(bad_rt.boot(bad_cfg), ERR_INVALID_DATA, "不兼容类型化字典默认公式必须使 GameRuntime.boot 失败")
+		assert_false(bad_rt.is_booted(), "启动失败后不得发布已启动状态")
+		assert_true(bad_rt.battle == null, "启动失败回滚后 battle 引用必须为空")
+		assert_eq(bad_rt.get_child_count(), 0, "启动失败回滚后不得残留半初始化子节点")
+		bad_rt.free()
+
+	# 3b. BattleRunner 绑定阶段拒绝不兼容默认候选且不锁死候选集合，修正后可重新绑定成功
+	var bad_default_set := ImplementationSet.new(InvalidTwoRequiredArgsFormula.new())
+	var bad_typed_default_set := ImplementationSet.new(InvalidTypedDictStrVarFormula.new())
+	var good_set := ImplementationSet.new(DamageFormulaPolicy.new())
+	assert_error_code(good_set.add(&"opt_bonus", opt_formula), OK)
+	assert_error_code(good_set.add(&"typed_ret_ok", typed_ret_formula), OK)
+	assert_error_code(good_set.add(&"variant_ok", DuckTypedVariantUntypedFormula.new()), OK)
+	assert_error_code(good_set.add(&"vararg_ok", vararg_formula), OK)
+	assert_error_code(good_set.add(&"bad_static", InvalidStaticFormula.new()), OK)
+	assert_error_code(good_set.add(&"bad_type", InvalidArgTypeFormula.new()), OK)
+	assert_error_code(good_set.add(&"bad_typed_sv", bad_typed_sv), OK)
+	assert_error_code(good_set.add(&"bad_typed_si", bad_typed_si), OK)
+	assert_error_code(good_set.add(&"bad_void", InvalidVoidReturnFormula.new()), OK)
+	assert_error_code(good_set.add(&"malformed_rt", RuntimeMalformedReturnFormula.new()), OK)
+	assert_error_code(_host.start([bad_default_set, bad_typed_default_set, good_set]), OK)
+
+	assert_error_code(_runner.bind_damage_formula_set(bad_default_set), ERR_INVALID_DATA, "默认候选签名不兼容时绑定必须失败")
+	assert_error_code(_runner.bind_damage_formula_set(bad_typed_default_set), ERR_INVALID_DATA, "类型化字典输入作为默认候选时绑定必须失败")
+	assert_error_code(_runner.bind_damage_formula_set(good_set), OK, "前一次绑定失败不得锁死集合，合法清单应可重试成功")
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+
+	# 4. 选择阶段在产生焦点/BGM/场地/世界状态副作用前拒绝不兼容具名候选（含两类类型化字典输入）
+	var field_stream := _make_stream()
+	var battle_stream := _make_stream()
+	assert_error_code(_audio.play_bgm(&"field_sig", field_stream), OK)
+
+	var xp_before_reject := _world.get_character("hero").xp
+	var gold_before_reject := _world.get_item_count("currency:gold")
+	for bad_id in [&"bad_static", &"bad_type", &"bad_typed_sv", &"bad_typed_si", &"bad_void"]:
+		var bad_req := BattleRequest.create("enc:bad_sig", [_make_slime_enemy("s_bad", 15, 3)], &"", bad_id)
+		bad_req.bgm_id = &"battle_sig"
+		bad_req.bgm_stream = battle_stream
+		bad_req.reward_actions = [{"action": "set_flag", "params": {"flag": "must_not_commit", "value": true}}]
+		assert_error_code(_runner.start_battle(bad_req), ERR_INVALID_DATA, "不兼容具名公式 %s 必须被开战拒绝" % String(bad_id))
+		assert_false(_runner.is_battle_active())
+		assert_eq(_focus.get_active_context(), FocusStackService.DEFAULT_CONTEXT, "拒绝不兼容公式后焦点栈必须无副作用")
+		assert_eq(_audio.get_current_bgm_id(), &"field_sig", "拒绝不兼容公式后探索音乐必须原样保留")
+		assert_eq(_battle_container.get_child_count(), 0, "拒绝不兼容公式后战斗容器不得挂载场地")
+		assert_eq(_world.get_character("hero").xp, xp_before_reject, "拒绝不兼容公式后不得结算经验")
+		assert_eq(_world.get_item_count("currency:gold"), gold_before_reject, "拒绝不兼容公式后不得发放金币")
+		assert_eq(_world.get_flag("must_not_commit", false), false, "拒绝不兼容公式后不得提交奖励动作")
+	assert_eq(bad_typed_sv.call_count, 0, "被拒的 Dictionary[String, Variant] 公式绝不得被调用")
+	assert_eq(bad_typed_si.call_count, 0, "被拒的 Dictionary[String, int] 公式绝不得被调用")
+
+	# 5a. 带额外可选参数的鸭子类型公式在拒绝之后仍可正常开战生效（atk=10 + bonus=3 = 13 -> 击败 13 HP 敌人）
+	var ok_req := BattleRequest.create("enc:opt_param", [_make_slime_enemy("s_opt", 13, 3)], &"", &"opt_bonus")
+	assert_error_code(_runner.start_battle(ok_req), OK)
+	var opt_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(opt_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_true(_runner.poll_completion())
+	assert_false(_runner.is_battle_active())
+	assert_eq(opt_formula.call_count, 1, "可选参数鸭子类型公式应实际参与伤害计算")
+	assert_eq(_world.get_character("hero").xp, 12, "使用可选参数公式击败敌人后应正常结算")
+
+	# 5b. 普通 Dictionary 输入 + Dictionary[String, Variant] 返回的合法实现实际参与攻击（8 HP -> 3 HP）并正常结算
+	var typed_ret_req := BattleRequest.create("enc:typed_ret_ok", [_make_slime_enemy("s_tr", 8, 3)], &"", &"typed_ret_ok")
+	assert_error_code(_runner.start_battle(typed_ret_req), OK)
+	var tr_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(tr_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_eq(typed_ret_formula.call_count, 1, "类型化字典返回公式首次攻击应实际调用 1 次")
+	assert_eq(int(tr_sess.get_enemies_snapshot()[0]["hp"]), 3, "敌人 HP 应由 8 正常降至 3")
+	assert_true(_runner.is_battle_active(), "首击后敌人仍有 3 HP，战斗应继续")
+	assert_error_code(_runner.cancel_battle(), OK)
+
+	# 5c. 变长参数鸭子类型公式在真实战斗中正常参与计算并结算（atk=10 + 5 = 15）
+	var vararg_req := BattleRequest.create("enc:vararg_param", [_make_slime_enemy("s_va", 15, 3)], &"", &"vararg_ok")
+	assert_error_code(_runner.start_battle(vararg_req), OK)
+	var va_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(va_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), OK)
+	assert_true(_runner.poll_completion())
+	assert_false(_runner.is_battle_active())
+	assert_eq(vararg_formula.call_count, 1, "变长参数公式应实际参与伤害计算")
+	assert_eq(_world.get_character("hero").xp, 24, "使用变长参数公式击败敌人后应正常结算")
+
+	# 6. 运行期返回值校验仍生效：签名合法但返回字符串的公式不得静默造成伤害
+	var rt_req := BattleRequest.create("enc:rt_bad", [_make_slime_enemy("s_rt", 15, 3)], &"", &"malformed_rt")
+	assert_error_code(_runner.start_battle(rt_req), OK)
+	var rt_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_error_code(rt_sess.submit_player_action(BulletTurnBattleSession.Command.FIGHT, 0), ERR_INVALID_DATA, "运行期畸形返回值必须被 _compute_damage_safe 拦截")
+	assert_error_code(_runner.cancel_battle(), OK)
+
+	# 7. 直接调用 BattleSession.start 同样在副作用前拦截不兼容 RefCounted 候选（含类型化字典输入），并接受合法类型化字典返回
+	var direct_sess := BulletTurnBattleSession.new()
+	var direct_req := BattleRequest.create("enc:direct_bad", [_make_slime_enemy("s_dir", 8, 2)])
+	direct_req.party = _world.get_party_members()
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidArgTypeFormula.new()), ERR_INVALID_PARAMETER)
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidTypedDictStrVarFormula.new()), ERR_INVALID_PARAMETER, "BattleSession.start 必须拒绝 Dictionary[String, Variant] 输入")
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, InvalidTypedDictStrIntFormula.new()), ERR_INVALID_PARAMETER, "BattleSession.start 必须拒绝 Dictionary[String, int] 输入")
+	assert_false(direct_sess.is_active())
+	assert_error_code(direct_sess.start(_battle_container, direct_req, typed_ret_formula), OK, "BattleSession.start 必须接受普通输入 + 类型化字典返回公式")
+	assert_true(direct_sess.is_active())
+	direct_sess.stop()
 	await tree.process_frame

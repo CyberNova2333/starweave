@@ -155,6 +155,25 @@ func get_submenu_index() -> int:
 	return _submenu_index
 
 
+## 供鼠标/触控战斗界面直接选择合法主指令并可选展开对应子菜单，不消耗回合亦不触发结算。
+func select_command(command: Command, open_submenu: bool = false) -> Error:
+	if not _active or _finished:
+		return ERR_UNAVAILABLE
+	if _phase != Phase.PLAYER_MENU:
+		return ERR_BUSY
+	if (
+		command != Command.FIGHT
+		and command != Command.ACT
+		and command != Command.ITEM
+		and command != Command.MERCY
+	):
+		return ERR_INVALID_PARAMETER
+	_menu_command = command
+	_menu_in_submenu = open_submenu
+	_submenu_index = 0
+	return OK
+
+
 func get_soul_position() -> Vector2:
 	if _soul_node != null and is_instance_valid(_soul_node):
 		return _soul_node.position
@@ -167,6 +186,85 @@ func get_arena_rect() -> Rect2:
 
 func get_active_bullet_count() -> int:
 	return _active_bullets.size()
+
+
+## 只读查询当前所有存活弹幕相对于场地原点的局部坐标（用于外部表现层绘制，不暴露内部节点引用）。
+func get_active_bullet_positions() -> PackedVector2Array:
+	var positions := PackedVector2Array()
+	if not _active or _phase != Phase.BULLET_PHASE:
+		return positions
+	for entry in _active_bullets:
+		var b_node: Variant = entry.get("node", null)
+		if is_instance_valid(b_node) and (b_node is Node2D):
+			positions.append((b_node as Node2D).position)
+	return positions
+
+
+## 只读查询当前主指令（get_selected_command）对应的子菜单选项列表（数组索引与 get_submenu_index 严格一致）：
+## - FIGHT / ACT：{ "kind": "enemy", "id": String, "label": String, "target_index": int, "hp": int, "max_hp": int, "can_spare": bool, "act_label": String, "enabled": true }
+## - ITEM：{ "kind": "item", "id": String, "label": String, "count": int, "enabled": true }
+## - MERCY：索引 0 为 { "kind": "mercy", "id": "spare", "label": "SPARE", "any_can_spare": bool, "enabled": true }；
+##   若 is_flee_allowed() 为真，索引 1 为 { "kind": "mercy", "id": "flee", "label": "FLEE", "enabled": true }。
+func get_submenu_options() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not _active or _finished:
+		return out
+	match _menu_command:
+		Command.FIGHT, Command.ACT:
+			for enemy_idx in _get_alive_enemy_indices():
+				var e := _enemies[enemy_idx]
+				var eid := String(e["id"])
+				var disp := String(e.get("display_name", eid))
+				if disp.is_empty():
+					disp = eid
+				var act_label := "Check"
+				var acts: Array = e.get("acts", []) as Array
+				if not acts.is_empty():
+					var first_act := acts[0] as Dictionary
+					var al := String(first_act.get("label", first_act.get("id", "Check")))
+					if not al.is_empty():
+						act_label = al
+				out.append({
+					"kind": "enemy",
+					"id": eid,
+					"label": disp,
+					"target_index": enemy_idx,
+					"hp": int(e["hp"]),
+					"max_hp": int(e["max_hp"]),
+					"can_spare": bool(e["can_spare"]),
+					"act_label": act_label,
+					"enabled": true,
+				})
+		Command.ITEM:
+			for item_id in get_usable_item_ids():
+				out.append({
+					"kind": "item",
+					"id": item_id,
+					"label": item_id,
+					"count": int(_inventory.get(item_id, 0)),
+					"enabled": true,
+				})
+		Command.MERCY:
+			var any_spare := false
+			for enemy_idx in _get_alive_enemy_indices():
+				if bool(_enemies[enemy_idx]["can_spare"]):
+					any_spare = true
+					break
+			out.append({
+				"kind": "mercy",
+				"id": "spare",
+				"label": "SPARE",
+				"any_can_spare": any_spare,
+				"enabled": true,
+			})
+			if is_flee_allowed():
+				out.append({
+					"kind": "mercy",
+					"id": "flee",
+					"label": "FLEE",
+					"enabled": true,
+				})
+	return out
 
 
 func get_invulnerability_remaining() -> float:
@@ -442,22 +540,10 @@ func _get_submenu_option_count() -> int:
 		Command.FIGHT, Command.ACT:
 			return _get_alive_enemy_indices().size()
 		Command.ITEM:
-			return _get_sorted_inventory_keys().size()
+			return get_usable_item_ids().size()
 		Command.MERCY:
-			return 2 if (_request != null and _request.allow_flee) else 1
+			return 2 if is_flee_allowed() else 1
 	return 0
-
-
-func _get_sorted_inventory_keys() -> Array[String]:
-	var keys: Array[String] = []
-	if _request == null:
-		return keys
-	for k in _inventory:
-		var ks := String(k)
-		if int(_inventory[k]) > 0 and _request.item_effects.has(ks):
-			keys.append(ks)
-	keys.sort()
-	return keys
 
 
 func _execute_submenu_selection() -> void:
@@ -471,11 +557,11 @@ func _execute_submenu_selection() -> void:
 			if _submenu_index >= 0 and _submenu_index < alive.size():
 				submit_player_action(Command.ACT, alive[_submenu_index])
 		Command.ITEM:
-			var keys := _get_sorted_inventory_keys()
+			var keys := get_usable_item_ids()
 			if _submenu_index >= 0 and _submenu_index < keys.size():
 				submit_player_action(Command.ITEM, 0, keys[_submenu_index])
 		Command.MERCY:
-			if _submenu_index == 1 and _request != null and _request.allow_flee:
+			if _submenu_index == 1 and is_flee_allowed():
 				submit_player_action(Command.MERCY, -1, "flee")
 			else:
 				submit_player_action(Command.MERCY, -1, "spare")

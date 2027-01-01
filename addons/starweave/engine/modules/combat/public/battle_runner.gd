@@ -187,7 +187,7 @@ func bind_damage_formula_set(choices: ImplementationSet, default_formula_id: Str
 	var selected := choices.select(default_formula_id)
 	if selected == null:
 		return ERR_DOES_NOT_EXIST
-	if not selected.has_method("compute_damage"):
+	if not DamageFormulaPolicy.is_valid_formula(selected):
 		return ERR_INVALID_DATA
 	_formula_choices = choices
 	_default_formula_id = default_formula_id
@@ -228,6 +228,19 @@ func get_active_encounter_id() -> String:
 
 func get_active_mode_id() -> StringName:
 	return _active_mode_id if _battle_active else &""
+
+
+## 只读返回当前绑定的默认战斗玩法、伤害公式与结算策略 ID（未绑定具名默认时为 &""，供上层核对玩家开放清单，ADR-0016）。
+func get_default_battle_mode_id() -> StringName:
+	return _default_mode_id
+
+
+func get_default_damage_formula_id() -> StringName:
+	return _default_formula_id
+
+
+func get_default_settlement_policy_id() -> StringName:
+	return _default_policy_id
 
 
 func get_active_session() -> BattleSession:
@@ -289,7 +302,7 @@ func start_battle(request: BattleRequest) -> Error:
 	var selected_formula := _select_formula(resolved_formula_id)
 	if selected_formula == null:
 		return ERR_DOES_NOT_EXIST
-	if not selected_formula.has_method("compute_damage"):
+	if not DamageFormulaPolicy.is_valid_formula(selected_formula):
 		return ERR_INVALID_DATA
 
 	var selected_policy := _select_policy(resolved_policy_id)
