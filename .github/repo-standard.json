@@ -14,7 +14,7 @@
     "undertale",
     "gdextension"
   ],
-  "homepage": null,
+  "homepage": "https://docs.cbnv.me/starweave/",
   "license": "AGPL-3.0-only",
   "readme": {
     "primary": "zh-CN",
@@ -23,9 +23,12 @@
       "en"
     ]
   },
-  "docsSite": null,
+  "docsSite": {
+    "path": "docs-site",
+    "url": "https://docs.cbnv.me/starweave/"
+  },
   "workflows": {
     "ci": ".github/workflows/ci.yml",
-    "docsPages": null
+    "docsPages": ".github/workflows/docs-pages.yml"
   }
 }

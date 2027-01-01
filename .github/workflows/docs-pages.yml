@@ -1,0 +1,68 @@
+name: 文档站自动快照发布
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs-site/**'
+      - 'docs/guide/**'
+      - 'README.md'
+      - 'README.en.md'
+      - 'meta.json'
+      - 'ASSETS_LICENSES.md'
+      - 'THIRD_PARTY_NOTICES.md'
+      - 'LICENSE*'
+      - 'LICENSES/**'
+      - '.github/workflows/docs-pages.yml'
+  workflow_dispatch:
+    inputs:
+      skip_deploy:
+        description: '仅构建并校验文档，不更新公开快照'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: 校验文档双语完整性和站内链接
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: 检出同版本完整仓库代码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 配置 Node 运行环境
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+
+      - name: 校验双语页面对称性和站内链接
+        run: node docs-site/tools/check-links.mjs --require-bilingual
+
+  snapshot:
+    name: 发布文档站快照
+    needs: verify
+    # 必须先通过只读 verify 校验同提交双语完整性；中央站登记来源前仅允许手动预检。
+    if: needs.verify.result == 'success' && github.ref == 'refs/heads/main' && (vars.DOCS_SNAPSHOT_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.skip_deploy))
+    permissions:
+      contents: write
+    uses: CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@e1490d6dbbd914aa3318372f65c7a38563661bd6
+    with:
+      skip_publish: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}
+    secrets:
+      DOCS_DISPATCH_APP_CLIENT_ID: ${{ secrets.DOCS_DISPATCH_APP_CLIENT_ID }}
+      DOCS_DISPATCH_APP_PRIVATE_KEY: ${{ secrets.DOCS_DISPATCH_APP_PRIVATE_KEY }}
+      DOCS_DISPATCH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
