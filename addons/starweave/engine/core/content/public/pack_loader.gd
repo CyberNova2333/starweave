@@ -33,16 +33,20 @@ func load_packs(
 	var parsed_packs: Array[Dictionary] = []
 	var diagnostics: Array[Dictionary] = []
 
-	for path in pack_paths:
+	for i in range(pack_paths.size()):
+		var path := String(pack_paths[i])
+		var src_label := _extract_source_label(path)
 		var opened: Dictionary = _PackSource.open_path(path)
 		if not bool(opened.get("ok", false)):
-			diagnostics.append(opened["diagnostic"])
+			diagnostics.append(_attach_source_context(opened["diagnostic"], src_label, i))
 			continue
 		var source: RefCounted = opened["source"]
+		var resolved_label := String(source.source_label) if not String(source.source_label).is_empty() else src_label
 		var validated: Dictionary = _PackMerger.parse_and_validate_pack(source, engine_version)
 		if not bool(validated.get("ok", false)):
-			diagnostics.append(validated["diagnostic"])
+			diagnostics.append(_attach_source_context(validated["diagnostic"], resolved_label, i))
 			continue
+		validated["source_index"] = i
 		parsed_packs.append(validated)
 
 	if not diagnostics.is_empty():
@@ -59,6 +63,25 @@ func load_packs(
 		return PackLoadResult.failure(ERR_UNAUTHORIZED, [merged["diagnostic"]])
 
 	return PackLoadResult.success(merged["registry"])
+
+
+static func _extract_source_label(raw_path: String) -> String:
+	var trimmed := raw_path.strip_edges().replace("\\", "/")
+	while trimmed.ends_with("/") and trimmed.length() > 1:
+		trimmed = trimmed.left(trimmed.length() - 1)
+	if trimmed.is_empty() or trimmed == "/":
+		return ""
+	var label := trimmed.get_file()
+	return label if not label.is_empty() else trimmed
+
+
+static func _attach_source_context(raw_diag: Variant, source_label: String, source_index: int) -> Dictionary:
+	var out: Dictionary = (raw_diag as Dictionary).duplicate(true) if raw_diag is Dictionary else {}
+	if not source_label.is_empty() and String(out.get("source_label", "")).is_empty():
+		out["source_label"] = source_label
+	if source_index >= 0 and not out.has("source_index"):
+		out["source_index"] = source_index
+	return out
 
 
 static func _to_lookup_set(raw: Variant) -> Dictionary:

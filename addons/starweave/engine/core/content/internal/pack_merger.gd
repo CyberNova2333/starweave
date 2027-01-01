@@ -262,6 +262,7 @@ static func parse_and_validate_pack(
 		"descriptor": desc,
 		"data": parsed_data,
 		"resources": parsed_resources,
+		"source": source,
 	}
 
 
@@ -291,6 +292,7 @@ static func merge_packs(
 
 	var resources: Dictionary = {}
 	var resource_owners: Dictionary = {}
+	var resource_winners: Dictionary = {}
 	for res_id in base_resources:
 		var rid := String(res_id)
 		if not is_valid_scoped_id(rid):
@@ -302,7 +304,15 @@ static func merge_packs(
 		resource_owners[rid] = "base"
 
 	# 按玩家加载顺序校验：datapack 只能依赖 datapack（禁止依赖 resourcepack），resourcepack 可依赖任一前置包
-	var seen_pack_ids: Dictionary = {}
+	var all_parsed_by_id: Dictionary = {}
+	for b in parsed_packs:
+		var bdesc: PackDescriptor = b["descriptor"]
+		if not all_parsed_by_id.has(bdesc.id):
+			all_parsed_by_id[bdesc.id] = {
+				"label": bdesc.source_label,
+				"kind": bdesc.kind,
+			}
+	var seen_pack_sources: Dictionary = {}
 	var loaded_datapack_versions: Dictionary = {}
 	var loaded_all_versions: Dictionary = {}
 	var datapacks: Array[PackDescriptor] = []
@@ -310,25 +320,55 @@ static func merge_packs(
 
 	for bundle in parsed_packs:
 		var desc: PackDescriptor = bundle["descriptor"]
-		if seen_pack_ids.has(desc.id):
-			return _fail("DUPLICATE_PACK_ID", desc.id, "重复加载同名内容包：%s" % desc.id)
+		var src_tag := "（%s）" % desc.source_label if not desc.source_label.is_empty() else ""
+		if seen_pack_sources.has(desc.id):
+			var prev_src := String(seen_pack_sources[desc.id])
+			var dup_msg := (
+				"重复加载同名内容包 %s（来源 %s 与 %s），请移除重复包。" % [desc.id, prev_src, desc.source_label]
+				if (not prev_src.is_empty() and not desc.source_label.is_empty())
+				else "重复加载同名内容包：%s" % desc.id
+			)
+			return _fail_bundle("DUPLICATE_PACK_ID", desc, bundle, dup_msg)
 
 		for dep in desc.dependencies:
 			var dep_id := String(dep["id"])
 			if desc.kind == PackDescriptor.KIND_DATAPACK:
 				if not loaded_datapack_versions.has(dep_id):
 					if loaded_all_versions.has(dep_id):
-						return _fail("INVALID_DEPENDENCY_KIND", desc.id, "玩法包 %s 禁止依赖纯表现资源包 %s。" % [desc.id, dep_id])
-					return _fail("MISSING_OR_OUT_OF_ORDER_DEPENDENCY", desc.id, "内容包 %s 依赖的前置包 %s 缺失或未排在其之前。" % [desc.id, dep_id])
+						return _fail_bundle("INVALID_DEPENDENCY_KIND", desc, bundle, "玩法包 %s%s 禁止依赖纯表现资源包 %s。" % [desc.id, src_tag, dep_id])
+					if all_parsed_by_id.has(dep_id):
+						var dep_info: Dictionary = all_parsed_by_id[dep_id] as Dictionary
+						var dep_src := String(dep_info.get("label", ""))
+						var dep_tag := "（%s）" % dep_src if not dep_src.is_empty() else ""
+						if String(dep_info.get("kind", "")) != PackDescriptor.KIND_DATAPACK:
+							return _fail_bundle("INVALID_DEPENDENCY_KIND", desc, bundle, "玩法包 %s%s 禁止依赖纯表现资源包 %s%s。" % [desc.id, src_tag, dep_id, dep_tag])
+						return _fail_bundle(
+							"MISSING_OR_OUT_OF_ORDER_DEPENDENCY",
+							desc,
+							bundle,
+							"内容包 %s%s 依赖的前置包 %s%s 当前排在其之后，请调整加载顺序将前置包放到前面。" % [desc.id, src_tag, dep_id, dep_tag]
+						)
+					return _fail_bundle("MISSING_OR_OUT_OF_ORDER_DEPENDENCY", desc, bundle, "内容包 %s%s 缺少必需的前置包 %s，请安装该前置包或停用 %s。" % [desc.id, src_tag, dep_id, desc.id])
 			else:
 				if not loaded_all_versions.has(dep_id):
-					return _fail("MISSING_OR_OUT_OF_ORDER_DEPENDENCY", desc.id, "资源包 %s 依赖的前置包 %s 缺失或未排在其之前。" % [desc.id, dep_id])
+					if all_parsed_by_id.has(dep_id):
+						var dep_info_r: Dictionary = all_parsed_by_id[dep_id] as Dictionary
+						var dep_src_r := String(dep_info_r.get("label", ""))
+						var dep_tag_r := "（%s）" % dep_src_r if not dep_src_r.is_empty() else ""
+						return _fail_bundle(
+							"MISSING_OR_OUT_OF_ORDER_DEPENDENCY",
+							desc,
+							bundle,
+							"资源包 %s%s 依赖的前置包 %s%s 当前排在其之后，请调整加载顺序将前置包放到前面。" % [desc.id, src_tag, dep_id, dep_tag_r]
+						)
+					return _fail_bundle("MISSING_OR_OUT_OF_ORDER_DEPENDENCY", desc, bundle, "资源包 %s%s 缺少必需的前置包 %s，请安装该前置包或停用 %s。" % [desc.id, src_tag, dep_id, desc.id])
 			var actual_ver := String(loaded_all_versions[dep_id])
 			if not is_version_in_range(actual_ver, String(dep["min_version"]), String(dep["max_version"])):
-				return _fail(
+				return _fail_bundle(
 					"DEPENDENCY_VERSION_MISMATCH",
-					desc.id,
-					"内容包 %s 依赖的 %s 版本为 %s，不满足约束 [%s, %s]。" % [desc.id, dep_id, actual_ver, String(dep["min_version"]), String(dep["max_version"])]
+					desc,
+					bundle,
+					"内容包 %s%s 依赖的 %s 版本为 %s，不满足约束 [%s, %s]。" % [desc.id, src_tag, dep_id, actual_ver, String(dep["min_version"]), String(dep["max_version"])]
 				)
 
 		var declared_ov_set: Dictionary = {}
@@ -347,44 +387,76 @@ static func merge_packs(
 					if existing_table.has(eid):
 						var exact_target := cat + "/" + eid
 						if not bool(open_override_targets.get(exact_target, false)):
-							return _fail("OVERRIDE_NOT_ALLOWED", desc.id, "目标 %s 未向玩家开放覆写。" % exact_target)
+							return _fail_bundle("OVERRIDE_NOT_ALLOWED", desc, bundle, "内容包 %s%s 尝试覆写未开放的目标 %s。" % [desc.id, src_tag, exact_target])
 						if not declared_ov_set.has(exact_target):
-							return _fail("UNDECLARED_OVERRIDE", desc.id, "内容包 %s 覆写了 %s 但未在 pack.json.overrides 中精确声明。" % [desc.id, exact_target])
+							return _fail_bundle("UNDECLARED_OVERRIDE", desc, bundle, "内容包 %s%s 覆写了 %s 但未在 pack.json.overrides 中精确声明。" % [desc.id, src_tag, exact_target])
 						existing_table[eid] = entry_payload.duplicate(true)
 						owners[cat][eid] = desc.id
 					else:
 						if target_ns != desc.id:
-							return _fail("FOREIGN_NAMESPACE_ADD", desc.id, "内容包 %s 只能在自身命名空间新增条目，禁止新增 %s。" % [desc.id, eid])
+							return _fail_bundle("FOREIGN_NAMESPACE_ADD", desc, bundle, "内容包 %s%s 只能在自身命名空间新增条目，禁止新增 %s。" % [desc.id, src_tag, eid])
 						existing_table[eid] = entry_payload.duplicate(true)
 						owners[cat][eid] = desc.id
 			datapacks.append(desc)
 			loaded_datapack_versions[desc.id] = desc.version
 		else:
 			var pres: Dictionary = bundle["resources"]
+			var psrc: RefCounted = bundle.get("source", null) as RefCounted
 			for res_id in pres:
 				var rid := String(res_id)
 				var res_payload: Dictionary = pres[rid]
 				var target_ns := rid.get_slice(":", 0)
 				if resources.has(rid):
 					if not bool(open_resource_targets.get(rid, false)):
-						return _fail("RESOURCE_OVERRIDE_NOT_ALLOWED", desc.id, "资源目标 %s 未向玩家资源包开放覆写。" % rid)
+						return _fail_bundle("RESOURCE_OVERRIDE_NOT_ALLOWED", desc, bundle, "资源包 %s%s 尝试覆写未开放的资源目标 %s。" % [desc.id, src_tag, rid])
 					if not declared_ov_set.has(rid):
-						return _fail("UNDECLARED_OVERRIDE", desc.id, "资源包 %s 覆写了 %s 但未在 pack.json.overrides 中声明。" % [desc.id, rid])
+						return _fail_bundle("UNDECLARED_OVERRIDE", desc, bundle, "资源包 %s%s 覆写了 %s 但未在 pack.json.overrides 中声明。" % [desc.id, src_tag, rid])
 					resources[rid] = res_payload.duplicate(true)
 					resource_owners[rid] = desc.id
 				else:
 					if target_ns != desc.id:
-						return _fail("FOREIGN_NAMESPACE_ADD", desc.id, "资源包 %s 只能在自身命名空间新增资源，禁止新增 %s。" % [desc.id, rid])
+						return _fail_bundle("FOREIGN_NAMESPACE_ADD", desc, bundle, "资源包 %s%s 只能在自身命名空间新增资源，禁止新增 %s。" % [desc.id, src_tag, rid])
 					resources[rid] = res_payload.duplicate(true)
 					resource_owners[rid] = desc.id
+				if psrc != null:
+					resource_winners[rid] = {
+						"source": psrc,
+						"asset_path": String(res_payload.get("asset_path", "")),
+						"sha256": String(res_payload.get("sha256", "")),
+					}
 			resourcepacks.append(desc)
 
-		seen_pack_ids[desc.id] = true
+		seen_pack_sources[desc.id] = desc.source_label
 		loaded_all_versions[desc.id] = desc.version
+
+	# 仅提取最终胜出 resourcepack 条目的去重原始字节（按内容 SHA-256 去重，防止多键别名拷贝放大 DoS），
+	# 合并返回后所有 PackSource 立即脱离作用域释放，不长期驻留被覆盖资源或 datapack JSON 原文。
+	var resource_blobs: Dictionary = {}
+	var resource_blob_keys: Dictionary = {}
+	for rid in resource_winners:
+		var win: Dictionary = resource_winners[rid]
+		var w_src: RefCounted = win["source"] as RefCounted
+		var w_path := String(win["asset_path"])
+		var w_sha := String(win["sha256"])
+		if w_src == null or w_path.is_empty() or w_sha.is_empty():
+			continue
+		if not resource_blobs.has(w_sha):
+			resource_blobs[w_sha] = w_src.read_bytes(w_path)
+		resource_blob_keys[rid] = w_sha
 
 	var fingerprint := compute_datapack_fingerprint(datapacks)
 	var registry := ContentRegistry.new()
-	registry._seal_from_merger(entries, owners, resources, resource_owners, datapacks, resourcepacks, fingerprint)
+	registry._seal_from_merger(
+		entries,
+		owners,
+		resources,
+		resource_owners,
+		datapacks,
+		resourcepacks,
+		fingerprint,
+		resource_blobs,
+		resource_blob_keys
+	)
 	return {"ok": true, "registry": registry}
 
 
@@ -622,4 +694,21 @@ static func _fail(code: String, pack_id: String, message: String) -> Dictionary:
 			"pack_id": pack_id,
 			"message": message,
 		},
+	}
+
+
+static func _fail_bundle(code: String, desc: PackDescriptor, bundle: Dictionary, message: String) -> Dictionary:
+	var diag: Dictionary = {
+		"code": code,
+		"pack_id": desc.id if desc != null else "",
+		"message": message,
+	}
+	if desc != null and not desc.source_label.is_empty():
+		diag["source_label"] = desc.source_label
+	var sidx := int(bundle.get("source_index", -1))
+	if sidx >= 0:
+		diag["source_index"] = sidx
+	return {
+		"ok": false,
+		"diagnostic": diag,
 	}

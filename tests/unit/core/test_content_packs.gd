@@ -467,6 +467,201 @@ func test_dependency_order_kind_semver_overflow_and_downgrade_are_rejected() -> 
 	assert_true(bad_dep_res.has_code("INVALID_DEPENDENCY_KIND"))
 
 
+func test_get_resource_bytes_dedup_override_immutability_and_zero_source_retention() -> void:
+	var bytes_a := PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x01, 0x02, 0x03, 0x04])
+	var bytes_b := PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E])
+	var bytes_unused := PackedByteArray([0xDE, 0xAD, 0xBE, 0xEF])
+
+	var rp_a := _tmp_root.path_join("rp_bytes_a")
+	_write_text(rp_a.path_join("pack.json"), JSON.stringify({
+		"schema_version": 1,
+		"id": "rp_a",
+		"kind": "resourcepack",
+		"version": "1.0.0",
+		"engine_compat": {"min": "0.1.0"},
+		"overrides": ["base:tileset/village"],
+	}))
+	_write_text(rp_a.path_join("resources.json"), JSON.stringify({
+		"base:tileset/village": "assets/shared.png",
+		"rp_a:alias_1": "assets/shared.png",
+		"rp_a:alias_2": "assets/shared.png",
+	}))
+	DirAccess.make_dir_recursive_absolute(rp_a.path_join("assets"))
+	var fa := FileAccess.open(rp_a.path_join("assets/shared.png"), FileAccess.WRITE)
+	fa.store_buffer(bytes_a)
+	fa.close()
+	var fu := FileAccess.open(rp_a.path_join("assets/unreferenced.png"), FileAccess.WRITE)
+	fu.store_buffer(bytes_unused)
+	fu.close()
+
+	var rp_b_zip := _tmp_root.path_join("rp_bytes_b.zip")
+	_build_zip_bytes(rp_b_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "rp_b",
+			"kind": "resourcepack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"overrides": ["base:tileset/village"],
+		}).to_utf8_buffer(),
+		"resources.json": JSON.stringify({
+			"base:tileset/village": "assets/override.png",
+			"rp_b:banner": "assets/override.png",
+		}).to_utf8_buffer(),
+		"assets/override.png": bytes_b,
+	})
+
+	var base_resources := {
+		"base:tileset/village": {"id": "base:tileset/village", "asset_path": "assets/base_village.png"},
+		"base:unreplaced": {"id": "base:unreplaced", "asset_path": "assets/base_unreplaced.png"},
+	}
+	var loader := PackLoader.new()
+	var res := loader.load_packs(
+		"0.1.0",
+		{},
+		base_resources,
+		PackedStringArray([rp_a, rp_b_zip]),
+		[],
+		["base:tileset/village"]
+	)
+	assert_true(res.ok, "目录与 ZIP 资源包合并应成功：" + str(res.diagnostics))
+	var reg := res.registry
+
+	# 1. 后加载的 ZIP 包胜出覆盖 base:tileset/village，且目录包自有别名仍可读取原字节
+	assert_eq(reg.get_resource_owner("base:tileset/village"), "rp_b")
+	assert_eq(reg.get_resource_bytes("base:tileset/village"), bytes_b, "覆盖后应返回后加载 ZIP 包字节")
+	assert_eq(reg.get_resource_bytes("rp_b:banner"), bytes_b, "同包别名应返回相同字节")
+	assert_eq(reg.get_resource_bytes("rp_a:alias_1"), bytes_a, "未覆盖的自有资源仍可读取目录包字节")
+	assert_eq(reg.get_resource_bytes("rp_a:alias_2"), bytes_a, "同内容别名应可读取目录包字节")
+
+	# 2. 基础未替换条目与不存在 ID 返回空 PackedByteArray
+	assert_eq(reg.get_resource_bytes("base:unreplaced"), PackedByteArray())
+	assert_eq(reg.get_resource_bytes("missing:id"), PackedByteArray())
+
+	# 3. 拷贝不可变性：外部篡改返回字节不得污染 ContentRegistry 内部池
+	var mutated := reg.get_resource_bytes("base:tileset/village")
+	mutated[0] = 0x00
+	assert_eq(reg.get_resource_bytes("base:tileset/village"), bytes_b, "修改返回副本不得污染内部字节池")
+
+	# 4. 仅保留 2 份去重后的最终胜出字节块（bytes_a 与 bytes_b），未引用资产不常驻
+	var internal_blobs: Dictionary = reg.get("_resource_blobs")
+	assert_eq(internal_blobs.size(), 2, "4 个资源 ID 指向 2 份不同内容，内部去重池应严格为 2 块")
+
+
+func test_pack_loader_diagnostics_attach_source_labels_and_distinguish_dep_errors() -> void:
+	var loader := PackLoader.new()
+
+	# 1. 多包中混入缺少 pack.json 的 ZIP：即使尚未解析出 pack_id，也必须通过 source_label 定位到具体文件名且不泄露宿主绝对路径
+	var good_zip := _tmp_root.path_join("good_pack.zip")
+	_build_zip(good_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "good_pack",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+	})
+	var bad_zip := _tmp_root.path_join("broken_no_manifest.zip")
+	_build_zip(bad_zip, {"README.txt": "missing pack.json"})
+	var missing_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([good_zip, bad_zip]))
+	assert_false(missing_res.ok)
+	assert_true(missing_res.has_code("MISSING_MANIFEST"))
+	assert_eq(missing_res.diagnostics.size(), 1)
+	assert_eq(String(missing_res.diagnostics[0].get("pack_id", "")), "")
+	assert_eq(String(missing_res.diagnostics[0].get("source_label", "")), "broken_no_manifest.zip", "缺 pack.json 诊断必须标明故障文件名")
+	assert_eq(int(missing_res.diagnostics[0].get("source_index", -1)), 1)
+	assert_false(String(missing_res.diagnostics[0].get("message", "")).contains(_tmp_root), "诊断消息不应无必要暴露宿主绝对路径")
+
+	# 2. 不存在的路径同样仅返回安全文件名作为 source_label，不泄露完整宿主路径
+	var not_found_path := _tmp_root.path_join("ghost_pack.zip")
+	var nf_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([not_found_path]))
+	assert_false(nf_res.ok)
+	assert_true(nf_res.has_code("PACK_SOURCE_NOT_FOUND"))
+	assert_eq(String(nf_res.diagnostics[0].get("source_label", "")), "ghost_pack.zip")
+	assert_false(String(nf_res.diagnostics[0].get("message", "")).contains(_tmp_root))
+
+	# 3. 依赖顺序颠倒 vs 依赖缺失：同样保持原错误码并附带 source_label，文案区分「顺序排在后面」与「缺少必需前置包」
+	var child_zip := _tmp_root.path_join("child_addon.zip")
+	_build_zip(child_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "child_addon",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"dependencies": [{"id": "good_pack", "min_version": "1.0.0"}],
+		}),
+	})
+	var order_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([child_zip, good_zip]))
+	assert_false(order_res.ok)
+	assert_true(order_res.has_code("MISSING_OR_OUT_OF_ORDER_DEPENDENCY"))
+	assert_eq(String(order_res.diagnostics[0].get("pack_id", "")), "child_addon")
+	assert_eq(String(order_res.diagnostics[0].get("source_label", "")), "child_addon.zip")
+	assert_true(String(order_res.diagnostics[0].get("message", "")).contains("排在其之后"), "依赖已安装但顺序错误时应明确提示调序")
+
+	var absent_dep_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([child_zip]))
+	assert_false(absent_dep_res.ok)
+	assert_true(absent_dep_res.has_code("MISSING_OR_OUT_OF_ORDER_DEPENDENCY"))
+	assert_eq(String(absent_dep_res.diagnostics[0].get("source_label", "")), "child_addon.zip")
+	assert_true(String(absent_dep_res.diagnostics[0].get("message", "")).contains("缺少必需的前置包"), "前置包未安装时应明确提示缺失")
+
+	# 4. 重复包 ID 冲突提示两个来源文件名
+	var good_dup_zip := _tmp_root.path_join("good_pack_copy.zip")
+	_build_zip(good_dup_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "good_pack",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+	})
+	var dup_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([good_zip, good_dup_zip]))
+	assert_false(dup_res.ok)
+	assert_true(dup_res.has_code("DUPLICATE_PACK_ID"))
+	assert_eq(String(dup_res.diagnostics[0].get("source_label", "")), "good_pack_copy.zip")
+	assert_true(String(dup_res.diagnostics[0].get("message", "")).contains("good_pack.zip"))
+	assert_true(String(dup_res.diagnostics[0].get("message", "")).contains("good_pack_copy.zip"))
+
+	# 5. 带尾斜杠目录路径仍保留真实目录名作为 source_label（不退化为 "directory"）
+	var trail_dir := _tmp_root.path_join("trailing_bad_dir")
+	_write_text(trail_dir.path_join("notes.txt"), "missing pack json")
+	var trail_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([trail_dir + "/"]))
+	assert_false(trail_res.ok)
+	assert_true(trail_res.has_code("MISSING_MANIFEST"))
+	assert_eq(String(trail_res.diagnostics[0].get("source_label", "")), "trailing_bad_dir")
+
+	# 6. 玩法包误依赖排在后面的资源包 -> 一步直接报告 INVALID_DEPENDENCY_KIND（不误导玩家先调序）
+	var dp_dep_rp_zip := _tmp_root.path_join("dp_needs_rp.zip")
+	_build_zip(dp_dep_rp_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "dp_needs_rp",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"dependencies": [{"id": "later_rp", "min_version": "1.0.0"}],
+		}),
+	})
+	var later_rp_zip := _tmp_root.path_join("later_rp.zip")
+	_build_zip(later_rp_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "later_rp",
+			"kind": "resourcepack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+		"resources.json": "{}",
+	})
+	var kind_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([dp_dep_rp_zip, later_rp_zip]))
+	assert_false(kind_res.ok)
+	assert_true(kind_res.has_code("INVALID_DEPENDENCY_KIND"))
+	assert_eq(String(kind_res.diagnostics[0].get("source_label", "")), "dp_needs_rp.zip")
+	assert_true(String(kind_res.diagnostics[0].get("message", "")).contains("later_rp.zip"))
+
+
 func _write_text(abs_path: String, content: String) -> void:
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var f := FileAccess.open(abs_path, FileAccess.WRITE)
