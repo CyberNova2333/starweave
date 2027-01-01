@@ -17,7 +17,7 @@ Step 5E 落地 `docs-site/` 与 `docs-pages.yml` 时，中央仓 `manifests/proj
 
 - 保留 ADR-0018 的 `docs/guide/` 单源、VitePress 隔离于 `docs-site/`、同提交只读 `verify` 前置门禁与 `GOV-005` 定向放行不变。
 - `docs-pages.yml` 的 `snapshot` Job 条件改为 `needs.verify.result == 'success' && github.ref == 'refs/heads/main'`，不再检查 `vars.DOCS_SNAPSHOT_ENABLED`；`skip_publish` 保持 `${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}`。因此 `main` 上符合路径的推送或手动 `skip_deploy=false` 会自动发布来源快照，手动 `skip_deploy=true` 只做构建与校验。
-- 固定调用目标为已审查并含 `starweave` 登记的中央提交 `87a462a08aa20d9dbf607699dc602de9f9b8b3c7` 的 `build-snapshot.yml`（后续升级中央协议须另行审查并更新 40 位 SHA）。
+- 当前固定调用 `build-snapshot.yml@a45a3b97a2f6842a19a05791cf26c10045a2f76e`。品牌历史改写后，中央站仅允许 `starweave` 从已发布的 `795a7fe` 迁移到 `26e8c10` 或其后代。快照前进后继续按祖先关系校验。后续升级须另行审查并更新 40 位 SHA。
 - Secrets 只传专用 GitHub App 凭据 `DOCS_DISPATCH_APP_CLIENT_ID` 与 `DOCS_DISPATCH_APP_PRIVATE_KEY`（与其他项目一致），**不再传 `DOCS_DISPATCH_TOKEN`**，避免误回退到广权限个人令牌。专用 App 仅安装于 `CyberNova2333/cybernova-docs`、仅具 `Actions: write`、无 `Contents` 写权限。
 - 私钥与 Client ID 由维护者本人在本机终端写入仓库 Secrets；Agent 不读取、不输出、不经 shell 传输本地 PEM 私钥内容。若来源 `notify` 运行时 Secrets 尚未配置，中央可复用工作流的 `publish` 仍用来源仓自己的 `GITHUB_TOKEN` 发布快照，而 `notify` 只给出未接通警告（不会伪造回执）。此时允许使用中央 `README.md` 明确规定的**手动触发恢复入口**（对中央 `deploy-pages.yml` 执行 `workflow_dispatch`，传 `source=starweave` 与 40 位来源提交 SHA）完成首次聚合上线，待维护者补齐 App Secrets 后恢复全自动通知与回执确认。
 - 来源仓的 `docs-snapshots` 是**预发布机器快照 Release**，不是 `v0.1.0` 正式标签或正式 `0.1.0` GitHub Release；创建或更新它不代表首版正式发布已公开。正式 `v0.1.0` 打标、正式 Release 与产物上传、远端 `v0.1.0` 指南锚点核验、CI 正式签名接入仍需维护者另行明确授权；中央文档站上线同样不阻塞后续 `0.2.0` 架构讨论。
