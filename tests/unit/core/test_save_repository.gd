@@ -474,6 +474,50 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	assert_eq(tampered_res.code, SaveOperationResult.CODE_CORRUPTED_PRIMARY)
 
 
+func test_has_slot_existence_side_effect_free_and_distinct_from_loadability() -> void:
+	var local := LocalFileSaveStorage.new(_tmp_root.path_join("has_slot_saves"))
+	var mem := DuckMemoryStorage.new()
+	var broken := BrokenDuckStorage.new()
+	var choices := ImplementationSet.new(local)
+	assert_error_code(choices.add(&"mem", mem), OK)
+	assert_error_code(choices.add(&"broken", broken), OK)
+	assert_error_code(_host.start([choices]), OK)
+
+	var repo := SaveRepository.new(choices, 1, 1)
+	var catalog := ActionCatalog.new()
+	catalog.register_builtin_actions()
+	var world := WorldState.new()
+	assert_error_code(world.set_flag("untouched", true), OK)
+	var quests := _build_sample_quests(world, catalog)
+	var reg := _build_empty_registry()
+
+	# 1. 不存在槽位、非法槽位名、未知后端与故障返回非 bool 均按 Fail-Closed 返回 false 且零副作用
+	assert_false(repo.has_slot("slot_1"), "尚未保存时 has_slot 应为 false")
+	assert_false(repo.has_slot(""), "空白槽位 ID 应返回 false")
+	assert_false(repo.has_slot("../escape"), "非法路径槽位 ID 应返回 false")
+	assert_false(repo.has_slot("slot_1", &"missing_backend"), "未知存储后端应返回 false")
+	assert_false(repo.has_slot("slot_1", &"mem"), "内存后端尚无存档时应返回 false")
+	assert_false(repo.has_slot("slot_1", &"broken"), "故障后端返回非 bool 时 has_slot 必须 Fail-Closed 返回 false")
+
+	# 2. 保存后返回 true，且不修改当前 WorldState / QuestRunner、不触发任何 read_bytes()
+	assert_true(repo.save_slot("slot_1", world, quests, reg).ok)
+	assert_true(repo.has_slot("slot_1"), "本地文件保存后 has_slot 应返回 true")
+	assert_false(repo.has_slot("slot_2"), "其他槽位仍为 false")
+	assert_false(repo.has_slot("slot_1", &"mem"), "另一存储后端隔离不受影响")
+	assert_eq(mem.read_log, [], "has_slot 仅探测 exists()，不得读取文件内容")
+	assert_eq(world.get_flag("untouched"), true, "has_slot 绝不得修改 WorldState")
+	assert_eq(quests.get_stage("base:intro"), "idle", "has_slot 绝不得修改 QuestRunner")
+
+	# 3. 明确区分「文件存在」与「存档完整可读」：写入损坏文本后 has_slot 为 true，但 load_slot 报错保护原档
+	mem.store["slots/corrupt.json"] = "{broken".to_utf8_buffer()
+	assert_true(repo.has_slot("corrupt", &"mem"), "损坏文件物理存在时 has_slot 仍如实返回 true")
+	assert_eq(mem.read_log, [], "探测损坏槽位存在性时亦不得执行 read_bytes()")
+	var bad_load := repo.load_slot("corrupt", world, quests, reg, null, &"mem")
+	assert_false(bad_load.ok)
+	assert_eq(bad_load.code, SaveOperationResult.CODE_CORRUPTED_PRIMARY)
+	assert_eq(world.get_flag("untouched"), true, "探测与失败读档均不得篡改 WorldState")
+
+
 func _build_empty_registry() -> ContentRegistry:
 	var res := PackLoader.new().load_packs("0.1.0")
 	assert_true(res.ok)
