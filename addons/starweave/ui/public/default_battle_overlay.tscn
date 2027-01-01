@@ -1,0 +1,165 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_battle_overlay.gd" id="1_8wdhd"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_4xgah"]
+bg_color = Color(0.06, 0.07, 0.11, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.86, 0.89, 0.96, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_khb0n"]
+bg_color = Color(0.04, 0.05, 0.09, 0.98)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.62, 0.68, 0.82, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="BattleOverlay" type="CanvasLayer" unique_id=1888931913]
+layer = 35
+script = ExtResource("1_8wdhd")
+
+[node name="Root" type="ColorRect" parent="." unique_id=121695464]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.03, 0.04, 0.07, 0.96)
+
+[node name="Frame" type="PanelContainer" parent="Root" unique_id=1756932611]
+layout_mode = 0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 10.0
+offset_right = -16.0
+offset_bottom = -10.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_4xgah")
+
+[node name="Margin" type="MarginContainer" parent="Root/Frame" unique_id=2041697478]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="VBox" type="VBoxContainer" parent="Root/Frame/Margin" unique_id=499486793]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TopBar" type="HBoxContainer" parent="Root/Frame/Margin/VBox" unique_id=977436609]
+layout_mode = 2
+
+[node name="ModeBadge" type="Label" parent="Root/Frame/Margin/VBox/TopBar" unique_id=1209431841]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.65, 0.88, 1, 1)
+theme_override_font_sizes/font_size = 13
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="TurnLabel" type="Label" parent="Root/Frame/Margin/VBox/TopBar" unique_id=469755088]
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+
+[node name="EnemiesScroll" type="ScrollContainer" parent="Root/Frame/Margin/VBox" unique_id=939229276]
+custom_minimum_size = Vector2(0, 66)
+layout_mode = 2
+size_flags_horizontal = 3
+vertical_scroll_mode = 0
+scroll_deadzone = 12
+
+[node name="EnemiesBox" type="HBoxContainer" parent="Root/Frame/Margin/VBox/EnemiesScroll" unique_id=416230257]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="StagePanel" type="PanelContainer" parent="Root/Frame/Margin/VBox" unique_id=1308883205]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_styles/panel = SubResource("StyleBoxFlat_khb0n")
+
+[node name="StageMargin" type="MarginContainer" parent="Root/Frame/Margin/VBox/StagePanel" unique_id=1031134958]
+layout_mode = 2
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 6
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 6
+
+[node name="StageBox" type="VBoxContainer" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin" unique_id=1954377081]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="FeedbackLabel" type="Label" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin/StageBox" unique_id=655919441]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="ArenaHolder" type="Control" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin/StageBox" unique_id=260490006]
+custom_minimum_size = Vector2(188, 108)
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="SubmenuScroll" type="ScrollContainer" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin/StageBox" unique_id=307601018]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+scroll_deadzone = 12
+
+[node name="SubmenuBox" type="VBoxContainer" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin/StageBox/SubmenuScroll" unique_id=496292338]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 3
+
+[node name="DialogueContinueButton" type="Button" parent="Root/Frame/Margin/VBox/StagePanel/StageMargin/StageBox" unique_id=1028150801]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+text = "继续 (Z)"
+
+[node name="CommandsScroll" type="ScrollContainer" parent="Root/Frame/Margin/VBox" unique_id=657768716]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+size_flags_horizontal = 3
+horizontal_scroll_mode = 0
+scroll_deadzone = 12
+
+[node name="CommandsBar" type="HFlowContainer" parent="Root/Frame/Margin/VBox/CommandsScroll" unique_id=288933727]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/h_separation = 6
+theme_override_constants/v_separation = 4
+alignment = 1
+
+[node name="BottomBar" type="HBoxContainer" parent="Root/Frame/Margin/VBox" unique_id=1640836817]
+layout_mode = 2
+
+[node name="PartyLabel" type="Label" parent="Root/Frame/Margin/VBox/BottomBar" unique_id=1140770407]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.96, 0.94, 0.72, 1)
+theme_override_font_sizes/font_size = 13
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="HintLabel" type="Label" parent="Root/Frame/Margin/VBox/BottomBar" unique_id=1415778114]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 11
+horizontal_alignment = 2
+clip_text = true
+text_overrun_behavior = 3
