@@ -122,6 +122,8 @@ var _native_battle_textures: Dictionary = {}
 
 
 func _ready() -> void:
+	if OS.get_name() == "Android":
+		_apply_android_cjk_fallback_theme()
 	_capture_native_battle_textures()
 	_connect_static_signals_once()
 	_tracked_viewport = get_viewport()
@@ -745,6 +747,80 @@ func _on_map_entered(map_id: String, _mode_id: StringName, room: Node) -> void:
 		)
 		_refresh_room_visuals(room)
 	_refresh_all_views()
+
+
+func _apply_android_cjk_fallback_theme() -> void:
+	var fallback_font := build_system_cjk_fallback_font()
+	if fallback_font == null:
+		return
+	var th := Theme.new()
+	th.default_font = fallback_font
+	for layer in [_hud, _dialogue_box, _battle_overlay, _pause_menu]:
+		if layer == null or not is_instance_valid(layer):
+			continue
+		for child in layer.get_children():
+			if child is Control and (child as Control).theme == null:
+				(child as Control).theme = th
+
+
+## 构建基于当前操作系统自带 CJK 字体的原生回退 FontVariation（不打包字体文件，零引擎层改动），
+## 用于避免 Android 系统按拉丁字序回退时遗漏紧邻 ASCII 的全角括号/句号（U+FF08 / U+FF09 / U+3002）。
+static func build_system_cjk_fallback_font() -> Font:
+	var base := ThemeDB.fallback_font
+	if base == null:
+		return null
+	var cjk_font: Font = null
+	var seen: Dictionary = {}
+	var probe_text := "中文（），。"
+	for loc in ["zh-Hans", "zh_CN", "zh"]:
+		var paths: PackedStringArray = OS.get_system_font_path_for_text("sans-serif", probe_text, loc, "Hani")
+		for fp in paths:
+			if fp.is_empty() or seen.has(fp) or fp.to_lower().contains("blank"):
+				continue
+			seen[fp] = true
+			cjk_font = _load_cjk_font_face(fp)
+			if cjk_font != null:
+				break
+		if cjk_font != null:
+			break
+	if cjk_font == null:
+		for family in ["Noto Sans CJK SC", "Noto Sans CJK", "Noto Sans SC", "Droid Sans Fallback"]:
+			var fp := OS.get_system_font_path(family)
+			if fp.is_empty() or seen.has(fp) or fp.to_lower().contains("blank"):
+				continue
+			seen[fp] = true
+			cjk_font = _load_cjk_font_face(fp)
+			if cjk_font != null:
+				break
+	if cjk_font == null:
+		var sf := SystemFont.new()
+		sf.font_names = PackedStringArray(["Noto Sans CJK SC", "Noto Sans CJK", "Noto Sans SC", "Droid Sans Fallback"])
+		if sf.has_char(0x4E2D) and sf.has_char(0xFF08) and sf.has_char(0xFF09) and sf.has_char(0x3002):
+			cjk_font = sf
+	if cjk_font == null:
+		return null
+	var merged := FontVariation.new()
+	merged.base_font = base
+	merged.fallbacks = [cjk_font]
+	return merged
+
+
+static func _load_cjk_font_face(path: String) -> Font:
+	var ff := FontFile.new()
+	if ff.load_dynamic_font(path) != OK:
+		return null
+	if not (ff.has_char(0x4E2D) and ff.has_char(0xFF08) and ff.has_char(0xFF09) and ff.has_char(0x3002)):
+		return null
+	var face_count := ff.get_face_count()
+	if face_count > 1:
+		for idx in range(face_count):
+			var v := FontVariation.new()
+			v.base_font = ff
+			v.variation_face_index = idx
+			var nm := v.get_font_name()
+			if (nm.contains("SC") or nm.contains("Hans")) and not nm.contains("Mono"):
+				return v
+	return ff
 
 
 func _is_active_room_first_party() -> bool:
