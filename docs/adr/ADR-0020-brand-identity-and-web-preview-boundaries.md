@@ -33,11 +33,11 @@
    - 在一次性隔离工程中写入 Web 专用 `project.godot` 与 Web 预设：开启 `textures/vram_compression/import_etc2_astc=true`；设置 `variant/thread_support=false`、`variant/extensions_support=false`、关闭 PWA；将品牌 PNG 设为 `config/icon` 与 `application/boot_splash/image`；将预生成的 Noto Sans CJK SC 子集设为 `gui/theme/custom_font`。
    - 字体子集只服务网页预览，位于 `web_preview/fonts/`（带 `.gdignore` 父目录隔离）并显式暂存到隔离工程。字体按 SIL OFL 1.1 提供，采用不与原字体族混淆的派生名称，保留版权、来源版本、源文件与子集 SHA-256 及完整 OFL 正文。构建前用 Godot `FontFile.has_char()` 检查当前源码和随附许可正文的全部字符，缺字直接失败，不允许带着方框上线。
    - 导出文件名固定为 `index.html`（位于输出的 `game/` 内），单线程 Web 导出无需 COOP/COEP 响应头，兼容 GitHub Pages。产物不含编辑器目录/入口、原生扩展或 Android 专属模板声明，同时包含既有离线许可文件及字体 OFL。
-   - 在临时目录组装完整静态站：品牌落地页 `index.html`、`game/` Web 导出、`brand/` 品牌资源、`licenses/` 明文许可与对应源码说明，以及 `preview-release.json` 全文件 SHA-256 清单。来源提交、`source_dirty`、插件/运行时版本、插件源码树摘要、字体与品牌摘要均写入清单，不写本机绝对路径。仅在完整暂存树自检通过后原子替换输出目录；非本工具生成的非空目录拒绝覆盖。
+   - 在临时目录组装完整静态站：复用 `docs-site` 共享主题（`style.css` 变量与 `@font-face`、`toggle.ts` 昼夜开关模板）与桥接样式/脚本的外壳，玩家首页 `index.html` 只放标题、简介、试玩/文档入口与三步入门，独立子页 `sources/index.html` 放完整来源提交、源码归档、`source_dirty` 状态标签与 `preview-release.json` 入口，另有 `game/` Web 导出、`brand/` 品牌资源、`fonts/` 外壳自托管字体及 `licenses/` 明文许可与完整 OFL。玩家首页不显示提交哈希、构建状态或清单直链；外壳 CSP 为 `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`，禁止内联样式属性、`<style>` 块和内联脚本。来源提交、`source_dirty`、插件/运行时版本、插件源码树摘要、字体与品牌摘要均写入清单，不写本机绝对路径。仅在完整暂存树自检通过后原子替换输出目录；非本工具生成的非空目录拒绝覆盖。
 2. `tools/verify_web_preview.py`（浏览器验证环境才需要固定版本 Playwright）：
    - 本地模式先核对完整清单与逐文件哈希、PCK 隔离和必需文件，再启动仅监听 `127.0.0.1` 的静态服务器（正确提供 `application/wasm` MIME，不注入跨源隔离头），证明产物不依赖特殊响应头。
    - 公网模式读取构建期保存的期望清单，核对远端 `preview-release.json` 与期望清单一致，并逐项下载清单内文件核对字节数和 SHA-256，再核对实际来源提交。
-   - 构建期由 Godot `FontFile.has_char()` 执行全字符覆盖检查；Chromium 桌面流程覆盖落地页 Logo 与链接、进入游戏（留存中文字形截图）、键盘开始新游戏、移动、暂停保存、IndexedDB 主档位置与 `.bak` 备份证明、整页重载后哈希保持、读档后回存位置一致性，以及离线许可视图与正文翻页；`844×390` 触控上下文用真实 `touchscreen.tap` 验证落地页进入、开始游戏与虚拟菜单键。全程收集页面异常、console error、失败请求与 HTTP 4xx/5xx，并保存截图证据。
+   - 构建期由 Godot `FontFile.has_char()` 执行全字符覆盖检查；Chromium 桌面流程覆盖玩家首页 Logo 与链接、主页不含来源哈希/构建状态/清单直链、共享正文字体生效、昼夜开关切换与重载持久化、`sources/` 子页展示来源提交与清单链接、进入游戏（留存中文字形截图）、键盘开始新游戏、移动、暂停保存、IndexedDB 主档位置与 `.bak` 备份证明、整页重载后哈希保持、读档后回存位置一致性，以及离线许可视图与正文翻页；`844×390` 触控上下文用真实 `touchscreen.tap` 验证落地页进入、开始游戏与虚拟菜单键。全程收集页面异常、console error、失败请求与 HTTP 4xx/5xx，并保存截图证据。
    - 不启用 PWA/service worker，避免静态文件同名更新时出现旧缓存残留；不以软件渲染帧率推断硬件性能，也不把模拟触控写成物理手机签收。
 
 ## 四、CI、权限与失败边界

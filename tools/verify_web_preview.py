@@ -464,17 +464,64 @@ def _run_desktop_flow(browser, base_url: str, shots: Path, timeout_ms: int) -> d
         play_href = page.locator("#play-link").get_attribute("href")
         if play_href != "./game/index.html":
             raise RuntimeError(f"试玩入口链接异常：{play_href}")
-        for relative in ("game/index.html", "licenses/index.html", "licenses/OFL.txt", "preview-release.json"):
+        manifest_raw = _http_get_bytes(urllib.parse.urljoin(base_url, "preview-release.json"))
+        landing_commit = str(json.loads(manifest_raw.decode("utf-8"))["source_commit"])
+        for relative in (
+            "game/index.html",
+            "sources/index.html",
+            "preview.css",
+            "preview.js",
+            "licenses/index.html",
+            "licenses/OFL.txt",
+            "licenses/LICENSE-ibm-plex-sans.txt",
+            "licenses/LICENSE-jetbrains-mono.txt",
+        ):
             target = urllib.parse.urljoin(base_url, relative)
             if not _http_get_bytes(target):
                 raise RuntimeError(f"预览必需链接返回空内容：{relative}")
-        landing_png = _screenshot(page, shots, "landing-desktop.png")
-        _screenshot(page, shots, "landing-full.png", full_page=True)
+        body_text = page.locator("body").inner_text()
+        if (
+            landing_commit in body_text
+            or landing_commit[:12] in body_text
+            or "来源提交" in body_text
+            or "构建状态" in body_text
+            or page.locator('a[href*="preview-release.json"]').count() != 0
+        ):
+            raise RuntimeError("试玩主页面泄露了面向开发者的提交哈希、构建状态或哈希清单直链。")
+        if page.locator("script:not([src])").count() != 0 or page.locator("script[src]").count() != 1:
+            raise RuntimeError("共享主题外壳脚本不符合单一外部 preview.js 的 CSP 结构。")
+        font_family = page.evaluate(
+            "async () => { await document.fonts.ready; return getComputedStyle(document.body).fontFamily; }"
+        )
+        font_face_loaded = page.evaluate("() => document.fonts.check('400 16px \"IBM Plex Sans\"')")
+        if "IBM Plex Sans" not in font_family or not font_face_loaded:
+            raise RuntimeError(f"共享主题正文字体未生效：family={font_family} loaded={font_face_loaded}")
         desktop_overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")
         if desktop_overflow:
             raise RuntimeError("桌面落地页出现横向溢出。")
+
+        initial_dark = page.evaluate("() => document.documentElement.classList.contains('dark')")
+        page.locator("button[data-appearance]").first.click()
+        page.wait_for_timeout(900)
+        toggled_dark = page.evaluate("() => document.documentElement.classList.contains('dark')")
+        if toggled_dark == initial_dark:
+            raise RuntimeError("昼夜开关点击后未切换 dark 类。")
+        _screenshot(page, shots, "landing-dark.png" if toggled_dark else "landing-light.png")
+        page.reload(wait_until="networkidle", timeout=timeout_ms)
+        after_theme_reload_dark = page.evaluate("() => document.documentElement.classList.contains('dark')")
+        if after_theme_reload_dark != toggled_dark:
+            raise RuntimeError("昼夜主题偏好在重载后未保持。")
+        page.locator("button[data-appearance]").first.click()
+        page.wait_for_timeout(900)
+        if page.evaluate("() => document.documentElement.classList.contains('dark')") != initial_dark:
+            raise RuntimeError("昼夜开关恢复初始状态失败。")
+
+        landing_png = _screenshot(page, shots, "landing-desktop.png")
+        _screenshot(page, shots, "landing-full.png", full_page=True)
         if sample_unique_colors(landing_png) < 32:
             raise RuntimeError("落地页截图颜色过少，疑似未正常渲染。")
+        collector.assert_clean("共享主题外壳与昼夜开关")
+        collector.reset()
 
         page.locator("#play-link").click()
         page.wait_for_url("**/game/index.html", timeout=timeout_ms)
@@ -579,8 +626,41 @@ def _run_desktop_flow(browser, base_url: str, shots: Path, timeout_ms: int) -> d
                 f"许可视图翻页未改变正文或已退出许可视图：turn={license_page_turn_diff:.4f} room={license_next_vs_room:.4f}"
             )
         collector.assert_clean("离线许可视图与正文翻页")
+        collector.reset()
+
+        sources_response = page.goto(
+            urllib.parse.urljoin(base_url, "sources/index.html"),
+            wait_until="networkidle",
+            timeout=timeout_ms,
+        )
+        if sources_response is None or sources_response.status >= 400:
+            raise RuntimeError("对应源码与许可子页加载失败。")
+        sources_text = page.locator("body").inner_text()
+        if landing_commit not in sources_text or "对应源码与许可" not in sources_text:
+            raise RuntimeError("对应源码与许可子页未展示实际来源提交。")
+        if page.locator('a[href*="preview-release.json"]').count() == 0:
+            raise RuntimeError("对应源码与许可子页缺少文件哈希清单入口。")
+        _screenshot(page, shots, "sources-page.png")
+        collector.assert_clean("对应源码与许可子页")
+        collector.reset()
+
+        plain_license_response = page.goto(
+            urllib.parse.urljoin(base_url, "licenses/index.html"),
+            wait_until="networkidle",
+            timeout=timeout_ms,
+        )
+        if plain_license_response is None or plain_license_response.status >= 400:
+            raise RuntimeError("明文许可与来源子页加载失败。")
+        if page.locator('.entry-license-links a[href="LICENSE-ibm-plex-sans.txt"]').count() != 1:
+            raise RuntimeError("明文许可子页缺少 IBM Plex Sans OFL 链接。")
+        _screenshot(page, shots, "licenses-page.png")
+        collector.assert_clean("明文许可与来源子页")
 
         return {
+            "landing_hides_source_metadata": True,
+            "theme_toggle_persists": True,
+            "sources_page_checked": True,
+            "plain_licenses_page_checked": True,
             "logo": logo_info,
             "start_diff_ratio": round(start_diff, 5),
             "move_diff_ratio": round(move_diff, 6),

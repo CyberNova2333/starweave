@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
@@ -54,10 +55,22 @@ KENNEY_LICENSE_FILES = (
     "samples/sandbox/assets/LICENSES/KENNEY_MUSIC_JINGLES_CC0.txt",
     "samples/sandbox/assets/LICENSES/KENNEY_DIGITAL_AUDIO_CC0.txt",
 )
+DEFAULT_DOCS_URL = "https://github.com/CyberNova2333/starweave/tree/main/docs/guide"
+THEME_FONTS_DIR = "docs-site/.vitepress/theme/fonts"
+THEME_FONT_FILES = (
+    "ibm-plex-sans-latin-400.woff2",
+    "ibm-plex-sans-latin-500.woff2",
+    "ibm-plex-sans-latin-600.woff2",
+    "ibm-plex-sans-latin-700.woff2",
+    "jetbrains-mono-latin-500-normal.woff2",
+)
+THEME_FONT_LICENSES = ("LICENSE-ibm-plex-sans.txt", "LICENSE-jetbrains-mono.txt")
 REQUIRED_SITE_FILES = frozenset(
     {
         "index.html",
+        "sources/index.html",
         "preview.css",
+        "preview.js",
         "brand/logo.svg",
         "brand/logo.png",
         "game/index.html",
@@ -66,8 +79,11 @@ REQUIRED_SITE_FILES = frozenset(
         "game/index.pck",
         "licenses/index.html",
         "licenses/OFL.txt",
+        "licenses/LICENSE-ibm-plex-sans.txt",
+        "licenses/LICENSE-jetbrains-mono.txt",
         "licenses/GODOT_ENGINE_MIT_LICENSE.txt",
         "licenses/README.txt",
+        *(f"fonts/{name}" for name in THEME_FONT_FILES),
     }
 )
 _TEXT_SOURCE_EXTS = {".gd", ".json", ".tscn", ".tres", ".cfg", ".md", ".txt", ".csv"}
@@ -351,26 +367,105 @@ def _extract_godot_mit_text(godot_bin: str, work_dir: Path) -> str:
     return text
 
 
-def _render_licenses_index(entries: list[tuple[str, str]]) -> str:
-    items = "\n".join(
-        f'      <li><a href="{html.escape(href, quote=True)}">{html.escape(label)}</a></li>'
-        for label, href in entries
+def _validate_docs_url(value: str) -> str:
+    parsed = urllib.parse.urlparse(value)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"文档链接必须是不含凭据、查询串或片段的 HTTPS URL：{value!r}")
+    return value
+
+
+def _theme_assets(repo_root: Path) -> tuple[str, str]:
+    theme_dir = repo_root / "docs-site/.vitepress/theme"
+    theme_css = (theme_dir / "style.css").read_text(encoding="utf-8")
+    toggle_source = (theme_dir / "toggle.ts").read_text(encoding="utf-8")
+    css_match = re.search(r"const TOGGLE_CSS = `([\s\S]*?)`", toggle_source)
+    html_match = re.search(r"const TOGGLE_HTML = `([\s\S]*?)`", toggle_source)
+    if not css_match or not html_match or "${" in css_match.group(1) or "${" in html_match.group(1):
+        raise RuntimeError("未能从共享 toggle.ts 提取静态昼夜开关模板。")
+    toggle_css = css_match.group(1).replace(":host", ".entry-appearance-host")
+    toggle_html = html_match.group(1)
+    bridge_css = (repo_root / "web_preview/bridge.css").read_text(encoding="utf-8")
+    combined_css = f"{theme_css}\n{toggle_css}\n{bridge_css}"
+    if re.search(r"@import\b", combined_css, re.IGNORECASE):
+        raise RuntimeError("预览外壳样式禁止外部 @import。")
+    for raw_url in re.findall(r"url\(\s*([^)]+?)\s*\)", combined_css, re.IGNORECASE):
+        target = raw_url.strip("'\" ")
+        if target.startswith("data:"):
+            continue
+        parsed = urllib.parse.urlparse(target)
+        if parsed.scheme or target.startswith("//") or target.startswith("/") or ".." in target.split("/"):
+            raise RuntimeError(f"预览外壳样式包含非本地资源 URL：{target}")
+    return combined_css, toggle_html
+
+
+def _render_shell(
+    *,
+    title: str,
+    prefix: str,
+    docs_url: str,
+    active: str,
+    body_html: str,
+    toggle_html: str,
+) -> str:
+    docs_url = _validate_docs_url(docs_url)
+    if re.search(r"\sstyle\s*=", body_html, re.IGNORECASE) or "<style" in body_html.lower():
+        raise ValueError("外壳正文片段禁止内联 style 属性或 <style> 块（CSP style-src 'self'）。")
+    nav_items = (
+        ("home", "首页", prefix),
+        ("play", "开始试玩", f"{prefix}game/index.html"),
+        ("docs", "使用文档", docs_url),
+        ("source", "源码与许可", f"{prefix}sources/index.html"),
     )
+
+    def render_nav() -> str:
+        links = []
+        for key, label, href in nav_items:
+            cls = "VPNavBarMenuLink active" if key == active else "VPNavBarMenuLink"
+            current = ' aria-current="page"' if key == active else ""
+            links.append(f'<a class="{cls}" href="{html.escape(href, quote=True)}"{current}>{label}</a>')
+        return "".join(links)
+
+    controls = (
+        '<div class="entry-controls" aria-label="显示设置">'
+        '<button class="VPSwitch docs-appearance-mounted" type="button" data-appearance role="switch" '
+        'aria-checked="false" aria-label="切换到深色模式">'
+        f'<span class="entry-appearance-host" aria-hidden="true">{toggle_html}</span></button></div>'
+    )
+    nav_html = render_nav()
     return (
         "<!doctype html>\n"
-        '<html lang="zh-CN">\n<head>\n  <meta charset="utf-8">\n'
-        '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        '  <meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\'; img-src \'self\'; object-src \'none\'; base-uri \'none\'">\n'
-        "  <title>许可与来源说明 · Starweave Sandbox</title>\n"
-        '  <link rel="icon" type="image/svg+xml" href="../brand/logo.svg">\n'
-        '  <link rel="stylesheet" href="../preview.css">\n'
-        "</head>\n<body class=\"licenses-page\">\n  <main class=\"license-panel\">\n"
-        '    <p><a href="../index.html">返回预览首页</a> · <a href="../game/index.html">进入网页试玩</a></p>\n'
-        "    <h1>许可与对应源码说明</h1>\n"
-        "    <p>网页试玩是第一方源码与 Godot 运行时构成的预览构建。下列文件可离线阅读；完整 Godot Web 运行时第三方组件版权与许可正文也可在游戏标题页「许可与声明 → Godot与第三方」中由当前 Web 运行时的 Engine API 直接读取。</p>\n"
-        "    <ul>\n" + items + "\n    </ul>\n"
-        "    <p>字体子集遵循 SIL Open Font License 1.1，详见 <code>OFL.txt</code>；项目代码遵循 AGPL-3.0-only 与附加条款。</p>\n"
-        "  </main>\n</body>\n</html>\n"
+        '<html lang="zh-CN">\n<head>\n'
+        '  <meta charset="utf-8">\n'
+        '  <meta name="viewport" content="width=device-width,initial-scale=1">\n'
+        '  <meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\'; style-src \'self\'; img-src \'self\' data:; font-src \'self\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'">\n'
+        f"  <title>{html.escape(title)} · Starweave 星织</title>\n"
+        f'  <link rel="icon" type="image/svg+xml" href="{prefix}brand/logo.svg">\n'
+        f'  <link rel="stylesheet" href="{prefix}preview.css">\n'
+        f'  <script src="{prefix}preview.js"></script>\n'
+        "</head>\n"
+        '<body><a class="entry-skip" href="#content">跳到主要内容</a>\n'
+        '<div class="entry-shell">\n'
+        '<header class="entry-header VPNav"><div class="VPNavBar"><div class="entry-bar">\n'
+        f'<a class="entry-brand" href="{prefix}" aria-label="Starweave 星织首页"><img src="{prefix}brand/logo.png" width="32" height="32" alt=""><span>Starweave <small>星织</small></span></a>\n'
+        f'<nav class="entry-nav" aria-label="主导航">{nav_html}</nav>{controls}\n'
+        '<details class="entry-menu"><summary aria-label="导航与显示设置"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></summary>'
+        f'<div class="entry-menu-panel"><nav aria-label="手机导航">{nav_html}</nav>{controls}</div></details>\n'
+        "</div></div></header>\n"
+        f'<main class="entry-main" id="content">{body_html}</main>\n'
+        '<footer class="entry-footer VPFooter"><div class="entry-footer-links">'
+        f'<a href="{prefix}">Starweave · 星织</a>'
+        f'<a href="{html.escape(docs_url, quote=True)}">使用文档</a>'
+        f'<a href="{prefix}sources/index.html">对应源码与许可</a>'
+        '<a href="https://github.com/CyberNova2333/starweave" rel="noopener noreferrer">GitHub ↗</a></div>'
+        "<p>AGPL-3.0-only · 字体与第三方素材遵循各自许可</p><p>Starweave · 星织 — 模块化 RPG 引擎底座</p></footer>\n"
+        "</div>\n</body>\n</html>\n"
     )
 
 
@@ -383,6 +478,7 @@ def _build_license_files(
     source_dirty: bool,
     plugin_version: str,
     engine_version: str,
+    docs_url: str = DEFAULT_DOCS_URL,
 ) -> None:
     licenses = stage / "licenses"
     licenses.mkdir(parents=True, exist_ok=True)
@@ -390,6 +486,8 @@ def _build_license_files(
         shutil.copyfile(repo_root / rel, licenses / Path(rel).name)
     for rel in KENNEY_LICENSE_FILES:
         shutil.copyfile(repo_root / rel, licenses / Path(rel).name)
+    for name in THEME_FONT_LICENSES:
+        shutil.copyfile(repo_root / THEME_FONTS_DIR / name, licenses / name)
     shutil.copyfile(repo_root / FONT_LICENSE_REL, licenses / "OFL.txt")
     _write_text(licenses / "GODOT_ENGINE_MIT_LICENSE.txt", godot_mit_text)
 
@@ -422,46 +520,108 @@ def _build_license_files(
         ("人员署名、AI 工具与资产许可台账", "ASSETS_LICENSES.md"),
         ("第三方材料快速索引", "THIRD_PARTY_NOTICES.md"),
         ("Noto CJK 子集 SIL OFL 1.1 与来源说明", "OFL.txt"),
+        ("IBM Plex Sans SIL OFL 1.1", "LICENSE-ibm-plex-sans.txt"),
+        ("JetBrains Mono SIL OFL 1.1", "LICENSE-jetbrains-mono.txt"),
         ("Godot Engine MIT License", "GODOT_ENGINE_MIT_LICENSE.txt"),
         ("Kenney 1-Bit Pack CC0", Path(KENNEY_LICENSE_FILES[0]).name),
         ("Kenney Music Jingles CC0", Path(KENNEY_LICENSE_FILES[1]).name),
         ("Kenney Digital Audio CC0", Path(KENNEY_LICENSE_FILES[2]).name),
     ]
-    _write_text(licenses / "index.html", _render_licenses_index(labels))
+    links = "\n".join(
+        f'<a href="{html.escape(href, quote=True)}">{html.escape(label)}</a>' for label, href in labels
+    )
+    body = (
+        '<section class="entry-hero VPHero entry-hero--compact"><div class="main">'
+        '<p class="entry-eyebrow">开放源代码</p>'
+        '<h1 class="heading"><span class="name"><span class="clip">Starweave</span></span>'
+        '<span class="text">明文许可与来源</span></h1>'
+        '<p class="tagline">无需启动游戏即可阅读的许可、第三方声明与构建来源文件。</p>'
+        f'<div class="entry-actions"><a class="entry-button entry-button--primary" href="../sources/index.html">返回源码与许可</a>'
+        '<a class="entry-button" href="../game/index.html">开始试玩</a></div></div>'
+        '<div class="entry-hero-art"><img src="../brand/logo.png" width="180" height="180" alt=""></div></section>'
+        '<section class="entry-card entry-card-gap">'
+        '<p>完整 Godot Web 运行时第三方组件版权与许可证正文可在游戏标题页「许可与声明 → Godot与第三方」中由当前 Web 运行时的 Engine API 直接读取。</p></section>'
+        f'<section class="entry-license-links" aria-label="许可文件列表">{links}</section>'
+    )
+    _, toggle_html = _theme_assets(repo_root)
+    _write_text(
+        licenses / "index.html",
+        _render_shell(
+            title="许可与来源说明",
+            prefix="../",
+            docs_url=docs_url,
+            active="source",
+            body_html=body,
+            toggle_html=toggle_html,
+        ),
+    )
 
 
-def _build_landing(repo_root: Path, stage: Path, *, plugin_version: str, source_commit: str, source_dirty: bool) -> None:
+def _build_landing(
+    repo_root: Path,
+    stage: Path,
+    *,
+    source_commit: str,
+    source_dirty: bool,
+    plugin_version: str = "",
+    docs_url: str = DEFAULT_DOCS_URL,
+) -> None:
+    docs_url = _validate_docs_url(docs_url)
     site_src = repo_root / "web_preview" / "site"
     _reject_symlinks(site_src)
-    for item in site_src.iterdir():
-        target = stage / item.name
-        if item.is_dir():
-            shutil.copytree(item, target)
-        elif item.is_file():
-            shutil.copyfile(item, target)
-        else:
-            raise ValueError(f"落地页源目录存在特殊文件：{item}")
+    expected_sources = {"landing.html", "sources.html", "preview.js"}
+    actual_sources = {item.name for item in site_src.iterdir()}
+    if actual_sources != expected_sources:
+        raise ValueError(f"落地页源文件集合异常：{sorted(actual_sources)}")
+
     (stage / "brand").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(repo_root / BRAND_SVG_REL, stage / "brand/logo.svg")
     shutil.copyfile(repo_root / BRAND_PNG_REL, stage / "brand/logo.png")
+    fonts_stage = stage / "fonts"
+    fonts_stage.mkdir(parents=True, exist_ok=True)
+    for name in THEME_FONT_FILES:
+        shutil.copyfile(repo_root / THEME_FONTS_DIR / name, fonts_stage / name)
 
+    css_text, toggle_html = _theme_assets(repo_root)
+    _write_text(stage / "preview.css", css_text)
+    shutil.copyfile(site_src / "preview.js", stage / "preview.js")
+
+    landing_body = (site_src / "landing.html").read_text(encoding="utf-8")
+    landing_body = landing_body.replace("__ROOT__", "./").replace(
+        "__DOCS_URL__", html.escape(docs_url, quote=True)
+    )
     commit_url = f"{SOURCE_REPO_URL}/tree/{source_commit}"
     archive_url = f"{SOURCE_REPO_URL}/archive/{source_commit}.zip"
-    state_text = "本地预览构建（含未提交修改）" if source_dirty else "来源提交已固定"
-    replacements = {
-        "__PREVIEW_VERSION__": html.escape(plugin_version),
+    state_label = "本地预览构建（含未提交修改）" if source_dirty else "当前预览来源"
+    sources_body = (site_src / "sources.html").read_text(encoding="utf-8")
+    source_replacements = {
+        "__ROOT__": "../",
+        "__DOCS_URL__": html.escape(docs_url, quote=True),
+        "__SOURCE_COMMIT__": html.escape(source_commit),
         "__SOURCE_COMMIT_SHORT__": html.escape(source_commit[:12]),
         "__SOURCE_COMMIT_URL__": html.escape(commit_url, quote=True),
         "__SOURCE_ARCHIVE_URL__": html.escape(archive_url, quote=True),
-        "__BUILD_STATE_TEXT__": html.escape(state_text),
+        "__SOURCE_STATE_LABEL__": html.escape(state_label),
     }
-    index_path = stage / "index.html"
-    text = index_path.read_text(encoding="utf-8")
-    for token, value in replacements.items():
-        text = text.replace(token, value)
-    if "__PREVIEW_" in text or "__SOURCE_" in text or "__BUILD_" in text:
-        raise RuntimeError("落地页仍存在未替换占位符。")
-    _write_text(index_path, text)
+    for token, value in source_replacements.items():
+        sources_body = sources_body.replace(token, value)
+
+    pages = (
+        (stage / "index.html", "在线试玩", "./", "home", landing_body),
+        (stage / "sources" / "index.html", "对应源码与许可", "../", "source", sources_body),
+    )
+    for path, title, prefix, active, body in pages:
+        rendered = _render_shell(
+            title=title,
+            prefix=prefix,
+            docs_url=docs_url,
+            active=active,
+            body_html=body,
+            toggle_html=toggle_html,
+        )
+        if re.search(r"__[A-Z][A-Z0-9_]+__", rendered):
+            raise RuntimeError(f"生成页面存在未替换占位符：{path.name}")
+        _write_text(path, rendered)
 
 
 def _reject_symlinks(root: Path) -> None:
@@ -640,7 +800,9 @@ def build_web_preview(
     out_dir: Path,
     godot_bin: str | None = None,
     require_clean_source: bool = False,
+    docs_url: str = DEFAULT_DOCS_URL,
 ) -> dict[str, object]:
+    docs_url = _validate_docs_url(docs_url)
     repo_root = repo_root.resolve()
     out_dir = out_dir.absolute()
     godot_bin = _resolve_godot_bin(godot_bin)
@@ -769,6 +931,7 @@ def build_web_preview(
             source_dirty=source_dirty,
             plugin_version=plugin_version,
             engine_version=engine_version,
+            docs_url=docs_url,
         )
         _build_landing(
             repo_root,
@@ -776,11 +939,13 @@ def build_web_preview(
             plugin_version=plugin_version,
             source_commit=source_commit,
             source_dirty=source_dirty,
+            docs_url=docs_url,
         )
         manifest = write_manifest(
             stage,
             {
                 "product": "Starweave Sandbox Web Preview",
+                "docs_url": docs_url,
                 "source_commit": source_commit,
                 "source_dirty": source_dirty,
                 "plugin_version": plugin_version,
@@ -818,12 +983,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-dir", default=str(ROOT / "dist" / "web-preview"), help="输出目录（默认 dist/web-preview）")
     parser.add_argument("--godot-bin", default=None, help="Godot 4.8 stable 可执行文件路径或命令")
     parser.add_argument("--require-clean-source", action="store_true", help="要求 Git 工作区无未提交文件（CI 正式构建使用）")
+    parser.add_argument("--docs-url", default=DEFAULT_DOCS_URL, help="外壳“使用文档”链接目标（须为 HTTPS URL）")
     args = parser.parse_args(argv)
     try:
         result = build_web_preview(
             out_dir=Path(args.out_dir),
             godot_bin=args.godot_bin,
             require_clean_source=args.require_clean_source,
+            docs_url=args.docs_url,
         )
     except Exception as exc:
         print(f"[web-preview-build][FAIL] {exc}", file=sys.stderr)
