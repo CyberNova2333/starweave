@@ -1,0 +1,80 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/starweave/ui/public/default_dialogue_box.gd" id="1_vv0vb"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_p337c"]
+bg_color = Color(0.06, 0.07, 0.12, 0.96)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.94, 0.95, 1, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[node name="DialogueBox" type="CanvasLayer" unique_id=724733332]
+layer = 40
+script = ExtResource("1_vv0vb")
+
+[node name="Root" type="Control" parent="." unique_id=1767383705]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="DialogPanel" type="PanelContainer" parent="Root" unique_id=33805015]
+layout_mode = 0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -124.0
+offset_right = -24.0
+offset_bottom = -8.0
+grow_vertical = 0
+theme_override_styles/panel = SubResource("StyleBoxFlat_p337c")
+
+[node name="Margin" type="MarginContainer" parent="Root/DialogPanel" unique_id=48495994]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 8
+
+[node name="VBox" type="VBoxContainer" parent="Root/DialogPanel/Margin" unique_id=1681325108]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="SpeakerLabel" type="Label" parent="Root/DialogPanel/Margin/VBox" unique_id=1251683568]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.88, 0.35, 1)
+theme_override_font_sizes/font_size = 14
+
+[node name="BodyLabel" type="Label" parent="Root/DialogPanel/Margin/VBox" unique_id=1410242907]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+autowrap_mode = 3
+
+[node name="ChoicesBox" type="VBoxContainer" parent="Root/DialogPanel/Margin/VBox" unique_id=536931926]
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="HintRow" type="HBoxContainer" parent="Root/DialogPanel/Margin/VBox" unique_id=501198289]
+layout_mode = 2
+
+[node name="HintLabel" type="Label" parent="Root/DialogPanel/Margin/VBox/HintRow" unique_id=1176787854]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.72, 0.78, 0.88, 1)
+theme_override_font_sizes/font_size = 11
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="ContinueButton" type="Button" parent="Root/DialogPanel/Margin/VBox/HintRow" unique_id=2055848867]
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 12
+text = "继续 (Z)"
