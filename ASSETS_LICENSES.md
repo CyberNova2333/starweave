@@ -7,7 +7,7 @@
 **上游仓库地址：** `https://github.com/CyberNova2333/starweave`  
 **所对应的仓库版本及发行物：** Starweave `0.1.0` 发布准备基线与后续品牌/网页预览补充（含 Step 0 至 Step 5、首版发布前批 P1 独立 Rust 混编验证样例、批 P2 候选插件包、批 P3a/P3b 四端导出验证、批 P3c 沙盒离线许可查看与随附材料、ADR-0001 至 ADR-0020 决策文档及 `brand/` 原创品牌母版；中央文档站与 `0.1.0` 外部正式 Release 发布待后续独立授权）。
 
-**记录覆盖范围及尚未核实部分：** 根目录许可与元数据、协作和架构文档、仓库治理工具、CI、Godot 插件包（L0–L4）、测试、`samples/sandbox/assets/` 下的 CC0 示例媒体资产与原创沙盒图标、`samples/rust_extensions/` 独立 Rust 混编验证样例，以及 `docs-site/` 独立文档站主题自托管字体、动效脚本、品牌派生图标，以及 `brand/` 原创品牌母版。核心插件包 `addons/starweave/` 当前未内嵌任何第三方插件代码或第三方资产；`samples/sandbox/assets/` 与 `docs-site/` 中的第三方组件及独立资产均已在本清单第三、四分区和 `THIRD_PARTY_NOTICES.md` 逐项登记，并通过 `LIC-004` 对账；`samples/rust_extensions/` 的 `godot`（`gdext` `=0.5.6`，MPL-2.0）仅作为独立样例构建期依赖经 Cargo 解析，不随仓库内嵌源码或编译产物分发；导出沙盒二进制产物另包含 Godot 4.8 官方运行模板及其第三方组件，具体版权与完整许可正文随导出产物应用内「许可与声明」只读视图及随附 `LICENSES/GODOT_RUNTIME_AND_THIRD_PARTY.txt` 提供。
+**记录覆盖范围及尚未核实部分：** 根目录许可与元数据、协作和架构文档、仓库治理工具、CI、Godot 插件包（L0–L4）、测试、`samples/sandbox/assets/` 下的 CC0 示例媒体资产与原创沙盒图标、`samples/rust_extensions/` 独立 Rust 混编验证样例，以及 `docs-site/` 独立文档站主题自托管字体、动效脚本、品牌派生图标，以及 `brand/` 原创品牌母版与 `web_preview/fonts/` 的网页预览 CJK 字体子集。核心插件包 `addons/starweave/` 当前未内嵌任何第三方插件代码或第三方资产；`samples/sandbox/assets/` 与 `docs-site/` 中的第三方组件及独立资产均已在本清单第三、四分区和 `THIRD_PARTY_NOTICES.md` 逐项登记，并通过 `LIC-004` 对账；`samples/rust_extensions/` 的 `godot`（`gdext` `=0.5.6`，MPL-2.0）仅作为独立样例构建期依赖经 Cargo 解析，不随仓库内嵌源码或编译产物分发；导出沙盒二进制产物另包含 Godot 4.8 官方运行模板及其第三方组件，具体版权与完整许可正文随导出产物应用内「许可与声明」只读视图及随附 `LICENSES/GODOT_RUNTIME_AND_THIRD_PARTY.txt` 提供。
 
 **清单最后更新日期：** `2027-01-01`
 
@@ -97,7 +97,7 @@
 
 登记能够独立识别并依法另行许可的美术图形、Logo、图标、字体、音频及其他相应资产。具体依附加条款第 7.6—7.8 款及第八条判断。
 
-> **当前状态：** 在 `samples/sandbox/assets/` 引入了 7 份体积均 `< 50 KiB` 的 Kenney CC0 1.0 开源像素与复古音频示例资产；沙盒保留原极简矢量应用图标 `A-06`；正式品牌母版 `brand/` 与文档站品牌派生图标为 `A-07`；核心插件包 `addons/starweave/` 零第三方资产。
+> **当前状态：** 在 `samples/sandbox/assets/` 引入了 7 份体积均 `< 50 KiB` 的 Kenney CC0 1.0 开源像素与复古音频示例资产；沙盒保留原极简矢量应用图标 `A-06`；正式品牌母版 `brand/` 与文档站品牌派生图标为 `A-07`；网页预览使用开源 Noto Sans CJK SC 的受限字符子集 `A-08`（SIL OFL 1.1）；核心插件包 `addons/starweave/` 零第三方资产。
 
 ### 4.1 资产、来源与许可清单
 
@@ -110,6 +110,7 @@
 | `A-05` · JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2`；来源 JetBrains Mono | The JetBrains Mono Project Authors（见同目录 `LICENSE-jetbrains-mono.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt`） | 非项目标识；仅随 `docs-site/` 构建静态分发，不进入插件包，可自由替换 | 仅用于文档站代码块排版；未修改字形；遵循原 SIL OFL 1.1 许可 |
 | `A-06` · Starweave 原极简沙盒矢量图标（应用图标） | `samples/sandbox/assets/icon.svg`；本项目原创矢量图形 | CyberNova | GNU AGPL-3.0-only（`LICENSE`，适用附加条款第五、八条） | 示例沙盒默认应用图标；不进入插件包，可独立替换或更名 | 仅用于示例沙盒应用图标及冻结原生构建输入，不随本次品牌调整改动 |
 | `A-07` · Starweave「双方织星」品牌标识（Logo 母版与派生图标） | `brand/logo.svg`、`brand/logo.png`、`docs-site/public/favicon.svg`、`docs-site/public/brand/logo.png`、`docs-site/public/brand/icon-32.png`、`docs-site/public/brand/icon-180.png`；按 `brand/README.md` 同源生成 | CyberNova（辅助记录见第二分区 `T-02`、`T-03`） | GNU AGPL-3.0-only（`LICENSE`，适用附加条款第五、八条） | 正式项目品牌标识；用于 README、文档站与网页预览，不进入核心插件包或冻结原生沙盒，可依法替换或更名 | 透明矢量母版与 PNG 派生均为第一方原创几何图形，无外部图形引用；各路径派生关系由 `tests/tools/test_brand_assets.py` 核验 |
+| `A-08` · Noto Sans CJK SC 网页预览字体子集（字体衍生） | `web_preview/fonts/cjk_regular.otf`；完整来源、OFL 与哈希记录见 `web_preview/fonts/OFL.txt` 和 `web_preview/fonts/README.md` | 原字体版权持有人及贡献者（字体元数据载明 `© 2014-2021 Adobe`，源包另列 Google 版权声明） | SIL Open Font License 1.1（`web_preview/fonts/OFL.txt`） | 非项目标识；仅注入网页预览隔离工程并在网页许可目录提供 OFL，不进入核心插件包或冻结原生沙盒 | 由原字体内提取源码与随附许可所需字符的修改版本（Modified Version）；主字体族名称改为 `Starweave Preview Sans`，不使用原族名称作为派生主名，完整许可随附 |
 
 ### 4.2 字体与其他资产的专门条件记录
 
@@ -120,6 +121,7 @@
 | `A-05` | `Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)`；全文见 `docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt` | 未声明保留字体名称（无 RFN）；不得单独售卖字体文件本身，衍生字体须续用 SIL OFL 1.1 | 无本地字形修改（原样自托管 WOFF2） | 同目录完整保留 `LICENSE-jetbrains-mono.txt`，仅用于 `docs-site/` |
 | `A-06` | 原创 SVG 图形，遵循项目基础许可 `AGPL-3.0-only` 与附加条款第五、八条 | 非注册商标，下游可自由替换或更名 | 本项目原创文件 | 置于 `samples/sandbox/assets/icon.svg`，仅作为示例沙盒应用图标 |
 | `A-07` | 原创 SVG 母版与同源 PNG 派生，遵循 `AGPL-3.0-only` 与附加条款第五、八条 | 非注册商标，下游可依法替换或更名 | 维护者选定 B 方案「折叠织带」 | 母版置于 `brand/`，文档站派生置于 `docs-site/public/` 与 `docs-site/public/brand/`，网页预览构建时复制母版 |
+| `A-08` | 随字体在名称表保留原始版权声明与 OFL 说明，并在外部 `web_preview/fonts/OFL.txt` 提供完整 SIL OFL 1.1 正文、来源包版本及文件哈希 | 派生主字体族名改为 `Starweave Preview Sans`；不单独售卖字体文件本身；衍生字体继续按 SIL OFL 1.1 分发 | 使用 fontTools 4.68.0 做字符子集提取与主名称替换，不添加外来字形 | 源字体文件置于 `web_preview/fonts/cjk_regular.otf`（仅网页预览使用）；完整许可置于同目录 `OFL.txt` 并在网页 `/licenses/` 明文提供 |
 
 ### 4.3 项目标识与既有许可边界
 

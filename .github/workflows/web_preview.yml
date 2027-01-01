@@ -1,0 +1,256 @@
+name: 网页试玩预览构建与发布
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "部署到 GitHub Pages（还需仓库变量 WEB_PREVIEW_ENABLED=true）"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-preview-pages
+  cancel-in-progress: false
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  GODOT_VERSION: 4.8-stable
+  GODOT_ZIP_NAME: Godot_v4.8-stable_linux.x86_64.zip
+  GODOT_BIN_NAME: Godot_v4.8-stable_linux.x86_64
+  GODOT_ZIP_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+  GODOT_ZIP_SHA512: 3b56f9fe8f0ea24c9af9ed820d6f7897664aef4aa0fba5fa8cfc2ed6022782bba1a7a1ca69b940e680b0e942b3e154c651db1609c9eb9c96f31f2fad8352193b
+  TEMPLATE_TPZ_NAME: Godot_v4.8-stable_export_templates.tpz
+  TEMPLATE_TPZ_SHA256: b8469c093e25fab3b78c8e3e12474cd962550116ba363eac7bb83adc9c730c78
+  TEMPLATE_TPZ_SHA512: 1a9f118018565249d83751c9278940b08c1c00bf5c02951a55741a122cefed497fe7178832ec3818b3887f7adab03b0e4f07b0526080325292d2a08679f7e307
+  WEB_TEMPLATE_INNER_SHA256: db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a
+  OFFICIAL_PREVIEW_URL: https://starweave.cbnv.me/
+
+jobs:
+  build:
+    name: 构建网页试玩并生成发布清单
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: 检出待构建提交
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 配置 Python 环境
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: 恢复已核验的单线程 Web 模板缓存
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/web-preview-template
+          key: godot-4.8-web-nothreads-db4f4b1b66353f7e33e0f190dc2e608e50970a1995e8ad9628e8d2852e57105a
+
+      - name: 下载并双哈希校验 Godot 4.8 运行时
+        id: godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot-bin"
+          URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${GODOT_ZIP_NAME}"
+          ZIP="$RUNNER_TEMP/godot-bin/${GODOT_ZIP_NAME}"
+          curl -fL --retry 4 --retry-delay 5 -o "$ZIP" "$URL"
+          echo "$GODOT_ZIP_SHA256  $ZIP" | sha256sum -c -
+          echo "$GODOT_ZIP_SHA512  $ZIP" | sha512sum -c -
+          unzip -q -o "$ZIP" -d "$RUNNER_TEMP/godot-bin"
+          BIN="$RUNNER_TEMP/godot-bin/$GODOT_BIN_NAME"
+          chmod +x "$BIN"
+          rm -f "$ZIP"
+          "$BIN" --version
+          echo "godot_bin=$BIN" >> "$GITHUB_OUTPUT"
+
+      - name: 准备并复核单线程 Web Release 模板
+        shell: bash
+        run: |
+          set -euo pipefail
+          CACHE_DIR="$RUNNER_TEMP/web-preview-template"
+          TEMPLATE_FILE="$CACHE_DIR/web_nothreads_release.zip"
+          mkdir -p "$CACHE_DIR"
+          if [ -f "$TEMPLATE_FILE" ] && echo "$WEB_TEMPLATE_INNER_SHA256  $TEMPLATE_FILE" | sha256sum -c - >/dev/null 2>&1; then
+            echo "缓存命中，单模板 SHA-256 复核通过。"
+          else
+            rm -f "$TEMPLATE_FILE" "$TEMPLATE_FILE.part"
+            TPZ="$RUNNER_TEMP/$TEMPLATE_TPZ_NAME"
+            URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}/${TEMPLATE_TPZ_NAME}"
+            curl -fL --retry 4 --retry-delay 10 -o "$TPZ" "$URL"
+            echo "$TEMPLATE_TPZ_SHA256  $TPZ" | sha256sum -c -
+            echo "$TEMPLATE_TPZ_SHA512  $TPZ" | sha512sum -c -
+            unzip -p "$TPZ" "templates/web_nothreads_release.zip" > "$TEMPLATE_FILE.part"
+            echo "$WEB_TEMPLATE_INNER_SHA256  $TEMPLATE_FILE.part" | sha256sum -c -
+            mv "$TEMPLATE_FILE.part" "$TEMPLATE_FILE"
+            rm -f "$TPZ"
+          fi
+          DEST="${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates/4.8.stable"
+          mkdir -p "$DEST"
+          cp "$TEMPLATE_FILE" "$DEST/web_nothreads_release.zip"
+          echo "$WEB_TEMPLATE_INNER_SHA256  $DEST/web_nothreads_release.zip" | sha256sum -c -
+
+      - name: 执行隔离 Web 构建与静态自检
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/build_web_preview.py \
+            --out-dir "$RUNNER_TEMP/web-preview-site" \
+            --godot-bin "${{ steps.godot.outputs.godot_bin }}" \
+            --require-clean-source
+
+      - name: 上传待部署静态产物
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-preview-pages
+          path: ${{ runner.temp }}/web-preview-site
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 上传构建期期望清单
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-preview-expectations
+          path: ${{ runner.temp }}/web-preview-site/preview-release.json
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: 执行本地桌面与触控浏览器验收
+    needs:
+      - build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.57.0-noble@sha256:3de745b23fc4b33fccbcb3f592ee52dd5c80ce79f19f839c825ce23364e403c1
+      options: --init --shm-size=2g
+    steps:
+      - name: 检出验收脚本
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 下载同一构建产物
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-preview-pages
+          path: ${{ runner.temp }}/web-preview-site
+
+      - name: 安装固定版本 Playwright 客户端
+        shell: bash
+        run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
+
+      - name: 在本地静态服务上执行浏览器试玩验收
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/pydeps" python3 tools/verify_web_preview.py \
+            --site-dir "$RUNNER_TEMP/web-preview-site" \
+            --expected-commit "${{ github.sha }}" \
+            --engine chromium \
+            --report "$RUNNER_TEMP/evidence/report.json" \
+            --screenshots-dir "$RUNNER_TEMP/evidence/screenshots"
+
+      - name: 上传本地验收证据
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-preview-local-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
+          retention-days: 7
+
+  deploy:
+    name: 发布 GitHub Pages 预览站
+    needs:
+      - build
+      - verify
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.deploy && vars.WEB_PREVIEW_ENABLED == 'true' && needs.build.result == 'success' && needs.verify.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 下载已验收的静态产物
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-preview-pages
+          path: ${{ runner.temp }}/web-preview-site
+
+      - name: 上传 GitHub Pages 部署包
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/web-preview-site
+
+      - name: 部署到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  verify_public:
+    name: 核对公网哈希并复玩试玩流程
+    needs:
+      - deploy
+    if: needs.deploy.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.57.0-noble@sha256:3de745b23fc4b33fccbcb3f592ee52dd5c80ce79f19f839c825ce23364e403c1
+      options: --init --shm-size=2g
+    steps:
+      - name: 检出公网验收脚本
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: 下载构建期期望清单
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: web-preview-expectations
+          path: ${{ runner.temp }}/expected
+
+      - name: 安装固定版本 Playwright 客户端
+        shell: bash
+        run: python3 -m pip install --no-cache-dir --disable-pip-version-check --target "$RUNNER_TEMP/pydeps" 'playwright==1.57.0'
+
+      - name: 核对公网清单与全文件哈希并执行浏览器试玩
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$RUNNER_TEMP/pydeps" python3 tools/verify_web_preview.py \
+            --base-url "$OFFICIAL_PREVIEW_URL" \
+            --expected-commit "${{ github.sha }}" \
+            --expected-manifest "$RUNNER_TEMP/expected/preview-release.json" \
+            --wait-seconds 900 \
+            --engine chromium \
+            --report "$RUNNER_TEMP/evidence/public-report.json" \
+            --screenshots-dir "$RUNNER_TEMP/evidence/screenshots"
+
+      - name: 上传公网验收证据
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: web-preview-public-evidence
+          path: ${{ runner.temp }}/evidence
+          if-no-files-found: warn
+          retention-days: 7

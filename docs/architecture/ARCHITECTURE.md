@@ -172,7 +172,7 @@ flowchart LR
 
 ## 六、品牌母版与网页预览交付
 
-项目品牌母版放在根目录 `brand/`（带 `.gdignore`），README 和 `docs-site/public/` 只使用它的展示副本与派生图标。品牌展示不改 `addons/starweave/`、沙盒源码、原生 `project.godot` 图标配置或冻结发行原件，也不向 `meta.json` 添加主页 schema 与前端均不读取的 Logo 字段。
+项目品牌母版放在根目录 `brand/`（带 `.gdignore`），README 和 `docs-site/public/` 只使用它的展示副本与派生图标。品牌展示不改 `addons/starweave/`、沙盒源码、原生 `project.godot` 图标配置或冻结发行原件，也不向 `meta.json` 添加主页 schema 与前端均不读取的 Logo 字段。注意 `build_release_package.py` 会把根级 `ASSETS_LICENSES.md` 与 `THIRD_PARTY_NOTICES.md` 注入插件 ZIP：合规更新台账后，后续 main 与旧冻结 ZIP 的 `--verify-source` 会在该 2 个注入项上不同，而 `addons/` 的 207 个插件源码文件不变；阶段 C 若要沿用冻结 ZIP 并保持标签快照 `214/214`，须把标签指向台账未变的已验证基线提交（见 ADR-0020 与实测记录）。
 
 网页预览是 `samples/sandbox/` 的一种独立 Web 导出，不是文档站页面，也不是新的引擎层模块。构建脚本只在系统临时目录按当前源码生成临时插件包并复制沙盒源码，在隔离工程内注入 Web 专用的 ETC2/ASTC 配置、单线程预设、品牌加载图与 CJK 字体子集；导出的可玩文件放入预览站 `game/`，品牌说明与许可材料放在外层静态页面。Web 预览不启用 PWA/service worker，不依赖 COOP/COEP 响应头，也不包含 GDExtension、编辑器目录或 Android 专属模板声明。
 
