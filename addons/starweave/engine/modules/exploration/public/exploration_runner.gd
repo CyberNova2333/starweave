@@ -647,6 +647,62 @@ func resume_suspended_map() -> Error:
 	return OK
 
 
+## 将当前活动房间的真实位置、入口标识与房间自定义状态同步写入 WorldState（供手动存档前调用，ADR-0013）。
+## 仅同步探索领域状态，不负责槽位写盘或业务存档权限决策；遵守 ADR-0009 单操作所有权。
+func sync_active_location() -> Error:
+	if _deleting or is_queued_for_deletion() or not is_inside_tree():
+		return ERR_UNAVAILABLE
+	if not _configured or _world_state == null:
+		return ERR_UNCONFIGURED
+	if _is_busy() or _suspended:
+		return ERR_BUSY
+	if _active_mode == null or not _is_active_room_alive() or not _active_room.is_inside_tree():
+		return ERR_DOES_NOT_EXIST
+
+	var start_tree_gen := _tree_gen
+	_op_active = true
+	var room := _active_room
+	var mode := _active_mode
+	var map_id := _active_map_id
+	var entry_id := _active_entry_id
+
+	# 内置 2D 位置探索模式要求受控主角有效且坐标有限，避免无声回退为空 placement 掩盖位置采集失败
+	var is_builtin_2d_mode := (mode is TopDownExplorationMode or mode is SideScrollExplorationMode)
+	if is_builtin_2d_mode:
+		var actor := mode.get_actor()
+		if not _is_node_alive_variant(actor) or not (actor is Node2D) or not (actor as Node2D).is_inside_tree() or not (actor as Node2D).position.is_finite():
+			_unlock_op()
+			return ERR_INVALID_DATA
+
+	var raw_loc: Variant = mode.capture_location(map_id, entry_id)
+	if not _is_state_transition_intact(start_tree_gen, room, mode):
+		if not _is_active_room_alive():
+			_cleanup_stale_active_state()
+		_unlock_op()
+		return ERR_UNAVAILABLE
+	if not (raw_loc is LocationRecord):
+		_unlock_op()
+		return ERR_INVALID_DATA
+	var captured := raw_loc as LocationRecord
+	if not captured.is_valid() or captured.map_id != map_id:
+		_unlock_op()
+		return ERR_INVALID_DATA
+	if is_builtin_2d_mode and captured.placement.is_empty():
+		_unlock_op()
+		return ERR_INVALID_DATA
+
+	_save_room_state_if_supported(room)
+	if not _is_state_transition_intact(start_tree_gen, room, mode):
+		if not _is_active_room_alive():
+			_cleanup_stale_active_state()
+		_unlock_op()
+		return ERR_UNAVAILABLE
+
+	var loc_err := _world_state.set_location(captured.clone())
+	_unlock_op()
+	return loc_err
+
+
 ## 显式清理并释放当前活动或已挂起的房间（例如战败回标题前调用）。
 func clear_active_map() -> Error:
 	if _deleting:
