@@ -4,7 +4,7 @@
 
 ## 在空工程里试跑
 
-1. 按[快速开始](getting-started.md)把插件放进 Godot 4.8 Standard 工程并启用，等待编辑器完成导入。
+1. 按[快速开始](getting-started.md)将 `addons/starweave/` 复制到 Godot 4.8 Standard 工程的 `res://addons/starweave/` 并等待导入完成（仅运行本示例无须启用编辑器插件）。
 2. 新建一个根节点为 `Node2D` 的场景，保存为 `main.tscn`。给根节点挂上 `main.gd`，用下方完整脚本替换模板。
 3. 按 F6 运行当前场景。脚本会自动出招，结果显示在窗口和编辑器的「输出」面板。敌人只需一击就能击败，因此这一轮不会进入躲避阶段。
 
@@ -150,7 +150,7 @@ godot --headless --path . --quit-after 10 res://main.tscn
 
 - **房间**。把打包空白场景的部分换成编辑器制作的 `PackedScene`，分别传给 `register_map`。根节点下放名为 `Player` 的 `CharacterBody2D`，为角色和地面添加碰撞形状。要指定出生点，可以在 `Entries` 下放置名为 `gate` 的 `Marker2D`，再调用 `await maps.enter_map("village", "gate")`。
 - **遭遇**。用进入第一张地图的调用替换自动巡游。剧情中可以调用 `maps.emit_encounter(...)`，碰撞区按下文延迟触发。返回 `OK` 表示已发出通知。游戏在 `_on_encounter` 中根据遭遇 ID 选择敌人、奖励和曲目，并检查 `flow.start_encounter` 的返回值。留空队伍与背包时，[战斗节点](../../addons/starweave/engine/modules/combat/public/battle_runner.gd)会从共享的世界状态取得快照。
-- **玩家操作**。删去示例中的自动出招和轮询，使用[统一输入与虚拟控件](services-and-adapters.md)驱动战斗。若界面直接调用会话指令，可以用 `poll_completion()` 立即处理已产生的结果。它返回的布尔值表示是否处理了结束流程，结算成败看下表中的信号。
+- **玩家操作**。删去示例中的自动出招和轮询，使用[统一输入与虚拟控件](services-and-adapters.md)驱动战斗；如需开箱即用的原生战斗表现，可按需挂载 `res://addons/starweave/ui/public/default_battle_overlay.tscn`（`DefaultBattleOverlay`）。鼠标或触控界面需要在主菜单阶段直接选中 `FIGHT`/`ACT`/`ITEM`/`MERCY` 并可选展开子菜单时，可调用 `BulletTurnBattleSession.select_command(command, open_submenu)`（仅切换菜单状态，不消耗回合或触发结算）；若界面直接调用会话提交动作，可以用 `poll_completion()` 立即处理已产生的结果，它返回的布尔值表示是否处理了结束流程，结算成败看下表中的信号。
 - **音乐和相机**。把同一个 `AudioService` 传给两个运行节点的 `configure`，在请求中同时填写 `bgm_id` 和 `bgm_stream`。战斗会自行释放音乐快照，剧情已切歌时保留新曲目。把绑定了 `Camera2D` 的 `CameraService` 交给探索节点，返回时它会重新跟随角色。
 
 ### 用碰撞区触发一次遭遇
@@ -188,7 +188,7 @@ func _arm_zone(_id: String, _mode: StringName, room: Node) -> void:
 | --- | --- |
 | 挂起或开战失败 | 检查 `start_encounter` 返回的原始错误。挂起失败不会开战，开战失败会尝试恢复原房间。重复启动返回 `ERR_BUSY`，请求不会排队 |
 | `battle_finished(result)` 给出胜利、饶恕或逃跑 | 协调器自动尝试返回。直接读取结算后的队伍和背包，避免再次发奖 |
-| `battle_finished(result)` 给出 `BattleResult.Outcome.DEFEATED` | 房间保持挂起。游戏决定复活后调用 `maps.resume_suspended_map()`，或先调用 `maps.clear_active_map()` 再读档或转场。两者均须检查返回值 |
+| `battle_finished(result)` 给出 `BattleResult.Outcome.DEFEATED` | 房间保持挂起。游戏决定复活后调用 `maps.resume_suspended_map()`，或先调用 `maps.clear_active_map()` 再转场回安全点；若选择读档，应先调用 `save_repository.load_slot()`，确认成功后再调用 `maps.clear_active_map()` 退役旧房并 `maps.enter_from_saved_location()`（防止读档失败提前丢弃挂起房间或旧房保存钩子污染刚读取的状态）。平时在探索空闲态手动存档前，请先调用 `maps.sync_active_location()` 采集玩家当前真实位置与房间状态写入 `WorldState`，再调用 `save_repository.save_slot()`。各步骤均须检查返回值 |
 | 战斗取消或 `battle_settlement_failed(result, error)` | 协调器尝试恢复原房间，本场变化未提交。主动中断调用 `flow.cancel_encounter()`，它只取消本次接管的战斗 |
 | `flow.map_resume_failed(error)` | 另行处理返回失败，检查当前房间并决定重试恢复或进入安全点。已提交的战果仍然有效。协调器不会替游戏重载房间或恢复后来挂起的房间 |
 
