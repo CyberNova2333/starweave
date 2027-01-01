@@ -13,6 +13,9 @@ hero:
       text: 五分钟快速开始
       link: /getting-started
     - theme: alt
+      text: 在线试玩
+      link: https://starweave.cbnv.me/
+    - theme: alt
       text: 沙盒试玩导览
       link: /sandbox-tour
     - theme: alt
@@ -32,6 +35,8 @@ features:
   - title: 玩家纯数据内容包与原生工作台
     details: 玩家在作者开放的能力边界内使用 Godot 原生工作台制作房间、任务、遭遇与表现资源包，导出纯 JSON 与白名单静态资源，支持只读安全模式与防损存档恢复。
 ---
+
+> 不想先安装引擎？打开 [在线试玩（中性沙盒网页版）](https://starweave.cbnv.me/) 即可在浏览器直接体验；对应源码与许可可在试玩站的「源码与许可」子页查看。
 
 ## 五分钟跑通中性示例沙盒
 

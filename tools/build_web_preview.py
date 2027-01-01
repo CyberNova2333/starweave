@@ -55,7 +55,7 @@ KENNEY_LICENSE_FILES = (
     "samples/sandbox/assets/LICENSES/KENNEY_MUSIC_JINGLES_CC0.txt",
     "samples/sandbox/assets/LICENSES/KENNEY_DIGITAL_AUDIO_CC0.txt",
 )
-DEFAULT_DOCS_URL = "https://github.com/CyberNova2333/starweave/tree/main/docs/guide"
+DEFAULT_DOCS_URL = "https://docs.cbnv.me/starweave/"
 THEME_FONTS_DIR = "docs-site/.vitepress/theme/fonts"
 THEME_FONT_FILES = (
     "ibm-plex-sans-latin-400.woff2",

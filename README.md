@@ -14,12 +14,12 @@
 </p>
 
 <p align="center">
-  <a href="docs/guide/index.md">使用者指南</a> · <a href="docs/architecture/ARCHITECTURE.md">五层架构规范</a> · <a href="docs/architecture/ROADMAP.md">开发路线图</a> · <a href="#快速开始">快速开始</a>
+  <a href="https://starweave.cbnv.me/">在线试玩</a> · <a href="https://docs.cbnv.me/starweave/">产品文档站</a> · <a href="docs/guide/index.md">使用者指南</a> · <a href="docs/architecture/ARCHITECTURE.md">五层架构规范</a> · <a href="docs/architecture/ROADMAP.md">开发路线图</a> · <a href="#快速开始">快速开始</a>
 </p>
 
 Starweave · 星织是面向 **Godot 4.8 Standard** 的模块化 RPG 引擎底座，以标准 Godot 插件包 `addons/starweave/` 交付。第一种目标玩法是 Undertale / UTY 风格的 2D 像素探索与弹幕回合战斗。角色、物品、剧情与存档独立于地图的表现方式，为以后接入其他 2D 或 3D 玩法留出空间。
 
-**开发状态**　Step 0 至 Step 5（含官方默认装配入口、第一方创作套件、中性可玩沙盒、可选默认 UI、玩家内容包全链路与原生工作台，以及中英双语独立 VitePress 产品文档站）及首版发布前 **批 P1 至批 P3 全部仓库内工程工作**（含双扩展点 Rust / GDExtension 真实混编验证与纯脚本回退、首版 `0.1.0` 确定性候选插件发布包与图形编辑器交付、四端原生导出基线与完整玩法闭环，以及 [批 P3c · 物理真机签收、随附许可核对与发布准备收口](docs/architecture/ROADMAP.md)——完成正式发行身份、离线许可视图与 Android 模板额外运行时声明补全、三端桌面实测、正式 Android Release APK 签名及 ARM64 物理真机全链路与人工签收）均已**正式验收通过**。当前进入 **阶段 C · 首版 `0.1.0` 外部正式发布设计与执行讨论**（尚未执行外部公开发布：Linux 实体手柄与 macOS 实体音频/Apple Silicon 保留为公开已知待验边界，中央文档站已完成仓外隔离预检尚未公开上线，Git 整理提交与双端推送已完成；`v0.1.0` 打标、GitHub Release 上传、远端 `v0.1.0` 指南链接校验与 GitHub Secrets/Actions 正式签名接入均待维护者另行授权）。现在可以在 [Godot 原生工作台](docs/guide/player-packs.md#pack-workbench) 创建房间与 5B 内容资源、配置瓦片图集与资源包、通过原生检查器辅助填写开放动作参数、定位问题并安全导出目录包或 ZIP。
+**开发状态**　Step 0 至 Step 5（默认装配入口、第一方创作套件、中性可玩沙盒、可选默认 UI、玩家内容包全链路与原生工作台、双语独立文档站）及首版发布前 **批 P1 至批 P3**（双 Rust 扩展点混编与纯脚本回退、`0.1.0` 候选插件包、四端原生导出与完整玩法闭环、批 P3c 正式身份与离线许可视图、Android 官方模板运行时声明、三端桌面冒烟、正式 APK 签名、ARM64 物理真机实测与人工签收）均已**正式验收通过**。「双方织星」采用[折叠织带](brand/README.md)设计，README、文档站与网页试玩共用同一母版。网页试玩已在 [在线试玩首页](https://starweave.cbnv.me/) 公开上线（[直接进入游戏](https://starweave.cbnv.me/game/)），并通过公网文件哈希与桌面/触控浏览器验收；双语产品文档已接入[中央文档站](https://docs.cbnv.me/starweave/)。当前处于 **阶段 C 外部正式发布的授权节点**：正式 `v0.1.0` 附注标签、GitHub Release 公开与产物上传、远端 `v0.1.0` 指南链接核验及 GitHub Secrets/Actions 正式签名 CI 仍须维护者另行明确授权；Linux 实体手柄、macOS 实体音频与 Apple Silicon 保留为公开已知硬件待验边界。
 
 ## 游戏团队怎样使用它
 

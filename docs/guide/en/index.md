@@ -13,6 +13,9 @@ hero:
       text: 5-Minute Quick Start
       link: /en/getting-started
     - theme: alt
+      text: Play Online
+      link: https://starweave.cbnv.me/
+    - theme: alt
       text: Sandbox Tour
       link: /en/sandbox-tour
     - theme: alt
@@ -32,6 +35,8 @@ features:
   - title: Pure-Data Player Packs & Native Workbench
     details: Players build rooms, quests, encounters and presentation overrides inside the capabilities you open using the native Godot workbench, exporting pure JSON and whitelisted static assets with read-only safe mode and save recovery.
 ---
+
+> Prefer not to install the engine first? Open [Play Online (neutral sandbox web build)](https://starweave.cbnv.me/) directly in your browser; corresponding source and licenses are linked from the preview site's source & licenses page.
 
 ## Run the Neutral Playable Sandbox in Minutes
 

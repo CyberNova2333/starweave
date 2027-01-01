@@ -345,6 +345,7 @@ class TestWebPreviewStaticChecks(unittest.TestCase):
             self.assertTrue((stage / "brand/logo.svg").is_file())
 
     def test_theme_shell_and_docs_url_guards(self) -> None:
+        self.assertEqual(builder.DEFAULT_DOCS_URL, "https://docs.cbnv.me/starweave/")
         self.assertEqual(builder._validate_docs_url("https://docs.cbnv.me/starweave/"), "https://docs.cbnv.me/starweave/")
         for bad in (
             "http://docs.cbnv.me/starweave/",
