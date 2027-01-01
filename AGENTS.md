@@ -7,7 +7,7 @@
 新会话开始、切换目录接手开发或上下文压缩后，在提出方案或改文件前，按顺序完整读取以下资料。
 
 1. `AGENTS.md`（本文件）规定协作和验证方式。
-2. [北极星蓝图](docs/blueprint/NORTH_STAR.md)规定产品目标和五条长期约束。
+2. [北极星蓝图](docs/blueprint/NORTH_STAR.md)规定产品目标和六条长期约束。
 3. [架构](docs/architecture/ARCHITECTURE.md)规定现行分层、运行方式与扩展边界。
 4. [路线图](docs/architecture/ROADMAP.md)指定当前唯一小步和验收条件。
 5. 从 [ADR-0001](docs/adr/ADR-0001-architecture-and-governance-baseline.md) 开始，按编号读完 `docs/adr/` 下的全部决策记录。先看每条的生效范围。被替代的内容只解释历史。
@@ -40,12 +40,13 @@
 ### 1. 语言、命名与提交规范
 - **语言**：工程文档、注释、报错信息与提交正文统一使用**简体中文**，双语入口另附英文版本；代码标识符（文件名、类名、函数、变量、契约 ID、`StringName` 键）保持**英文**。
 - **通用命名红线**：项目中**禁止**在非必要之处使用项目名 `starweave` / `Starweave`（包括但不限于文件名、类名、函数名、方法名、变量名、常量与内部测试标识等）；除确属必要之处（如标准 Godot 插件根目录 `addons/starweave/`、仓库/元数据与文档正式名称、许可声明等）外，一律使用表达语义职责的**通用命名**。
+- **命名格式** 目录名、文件名（含场景和资源）、函数、方法、变量、属性和信号用 `snake_case`。类名、枚举类型名和 Godot 节点名用 `PascalCase`。常量和枚举成员用 `UPPER_SNAKE_CASE`。第三方资产、标准配置文件、工程治理文档及另有语言规范的代码可沿用各自的命名约定。
 - **Conventional Commits**：标题格式 `type(scope): 中文描述`（总长度 ≤ 100 字符，如 `docs(blueprint): 落盘 Step 0 持久化架构蓝图`、`feat(kernel): 支持按标识选择策略`）；本地配置 `commit.template = .gitmessage.txt`；**不强制**校验 `Co-Authored-By`。
 - **远端红线**：未经维护者明确授权，**严禁执行 `git push` 或改写远端历史**。
 
 ### 2. 作者身份、SSH 签名与密码学合规说明
 - **作者、提交者与 SSH 签名**：使用维护者确认的仓库本地 Git 配置，不在共享指导中硬编码个人姓名、邮箱或本机密钥路径。保留历史中真实的 `Co-authored-by` 记录；新增协作署名须反映实际协作并经维护者确认，Agent 不得推测或机械沿用。许可与权属记录以 `ASSETS_LICENSES.md` 和 `meta.json` 为准，不得由 Git 角色或工具记录推定。SSH 签名沿用 `gpg.format = ssh` 与 `commit.gpgsign = true`，具体密钥路径仅保存在本地配置。
-- **平台兼容例外说明**：由于 GitHub 平台当前不支持后量子（ML-DSA / SLH-DSA）SSH 提交签名密钥，此处仅针对 GitHub 提交签名与 SSH 传输沿用既有 Ed25519 密钥；**引擎自身未来若引入任何加密、签名或信任校验能力，必须严格采用后量子方案（如 ML-DSA 日常签名、SLH-DSA 托底签名、TLS 1.3 `X25519MLKEM768` 等）并杜绝静默降级**。
+- **平台兼容例外说明**：由于 GitHub 与 CNB 平台当前不支持后量子（ML-DSA / SLH-DSA）SSH 提交与标签签名密钥，此处仅针对经维护者批准的 Git 提交签名、附注标签签名（如首版 `v0.1.0`）与 SSH 传输沿用既有 Ed25519 密钥；**引擎自身未来若引入任何加密、签名或信任校验能力，必须严格采用后量子方案（如 ML-DSA 日常签名、SLH-DSA 托底签名、TLS 1.3 `X25519MLKEM768` 等）并杜绝静默降级**。
 
 ### 3. 许可声明与 `ASSETS_LICENSES.md` 合规（AGPLv3 + v1.6.7-r4）
 - 根目录附加条款以 `LICENSE-ADDITIONAL_TERMS-zh-CN.md` 为准，`LICENSE-ADDITIONAL_TERMS-en.md` 为参考译文，`IMPLEMENTATION-GUIDE.zh-en.md` 为非规范性指南。
