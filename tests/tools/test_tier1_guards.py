@@ -2678,6 +2678,68 @@ jobs:
                 findings = _check_single_workflow(".github/workflows/docs-pages.yml", valid_docs_pages + suffix)
                 self.assertTrue(any(f.rule_id == "GOV-005" for f in findings), findings)
 
+    def test_web_preview_pages_gov005_and_workflow_registry(self) -> None:
+        workflow_rel = ".github/workflows/web_preview.yml"
+        valid = (ROOT / workflow_rel).read_text(encoding="utf-8")
+        self.assertEqual(_check_single_workflow(workflow_rel, valid), [])
+
+        mutations = {
+            "去掉仓库变量开关": valid.replace("vars.WEB_PREVIEW_ENABLED == 'true'", "true"),
+            "去掉手动输入开关": valid.replace("inputs.deploy", "false"),
+            "允许非 main 分支": valid.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/topic'"),
+            "去掉手动事件限制": valid.replace("github.event_name == 'workflow_dispatch'", "true"),
+            "部署权限夹带 packages write": valid.replace("      id-token: write", "      id-token: write\n      packages: write"),
+            "部署权限缺少 contents read": valid.replace("      contents: read\n      pages: write", "      pages: write"),
+            "改在非 deploy Job 提权": valid.replace("  deploy:\n    name:", "  publisher:\n    name:"),
+            "verify Job 尝试 pages write": valid.replace(
+                "  verify:\n    name: 执行本地桌面与触控浏览器验收\n    needs:\n      - build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 35\n    permissions:\n      contents: read",
+                "  verify:\n    name: 执行本地桌面与触控浏览器验收\n    needs:\n      - build\n    runs-on: ubuntu-24.04\n    timeout-minutes: 35\n    permissions:\n      contents: read\n      pages: write",
+            ),
+            "部署条件被折叠块隐藏": valid.replace("    if: ${{", "    if: |\n      ${{"),
+            "always 状态函数绕过": valid.replace(
+                "${{ github.event_name",
+                "${{ always() || (github.event_name",
+            ).replace("needs.verify.result == 'success' }}", "needs.verify.result == 'success') }}"),
+            "not cancelled 状态函数绕过": valid.replace(
+                "${{ github.event_name",
+                "${{ !cancelled() || (github.event_name",
+            ).replace("needs.verify.result == 'success' }}", "needs.verify.result == 'success') }}"),
+            "尾部或 true": valid.replace("needs.verify.result == 'success' }}", "needs.verify.result == 'success' || true }}"),
+            "字符串字面量夹带片段": valid.replace("inputs.deploy", "'inputs.deploy'"),
+            "重复合取项凑数": valid.replace(" && needs.build.result == 'success'", ""),
+        }
+        for label, content in mutations.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(content, valid, f"反例替换未生效：{label}")
+                findings = _check_single_workflow(workflow_rel, content)
+                self.assertTrue(any(f.rule_id == "GOV-005" for f in findings), (label, findings))
+        self.assertTrue(
+            any(
+                f.rule_id == "GOV-005"
+                for f in _check_single_workflow(".github/workflows/other_preview.yml", valid)
+            )
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for rel in (".github/repo-standard.json", "meta.json"):
+                _write_text(root, rel, (ROOT / rel).read_text(encoding="utf-8"))
+            for rel in (workflow_rel, ".github/workflows/ci.yml", ".github/workflows/docs-pages.yml"):
+                _write_text(root, rel, (ROOT / rel).read_text(encoding="utf-8"))
+            files = list_repo_files(root)
+            findings = run_repo_governance_checks(root, files)
+            self.assertFalse([f for f in findings if f.rule_id == "GOV-001"], findings)
+
+            (root / workflow_rel).unlink()
+            missing_findings = run_repo_governance_checks(root, list_repo_files(root))
+            self.assertTrue(any(f.rule_id == "GOV-001" and "webPreview" in f.message for f in missing_findings))
+
+            std = json.loads((ROOT / ".github/repo-standard.json").read_text(encoding="utf-8"))
+            std["workflows"]["unexpected"] = ".github/workflows/ci.yml"
+            _write_text(root, ".github/repo-standard.json", json.dumps(std, ensure_ascii=False))
+            extra_findings = run_repo_governance_checks(root, list_repo_files(root))
+            self.assertTrue(any(f.rule_id == "GOV-001" for f in extra_findings))
+
 
 if __name__ == "__main__":
     unittest.main()

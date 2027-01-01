@@ -9,8 +9,8 @@ Step 0 至 Step 5 与首版发布前 **批 P1、批 P2、批 P3a、批 P3b、批
 ### 验收条件与不变边界
 
 - **品牌落位**：`brand/` 保存透明 SVG/PNG 母版、色彩与生成来源说明及 `.gdignore`；中英 README 顶部、文档站导航 Logo、首页 Hero、favicon 与 touch 图标使用同源派生；`A-06` 保留为原沙盒图标，新标识与字体分别按许可登记。
-- **原生零漂移**：`addons/`、`plugin.cfg`、原生 `project.godot`、`samples/sandbox/` 和 `tools/export_sandbox_release.py` 不改；六份冻结发行原件、候选插件 ZIP 及原生 `258/260`、`259/260` 历史构建输入对照保持原结果。
-- **真实 Web 可玩**：单线程、无 GDExtension 的 Web 导出在 `game/` 输出；隔离工程开启 ETC2/ASTC 并使用已登记的 OFL CJK 子集解决 Web 中文方框。桌面键盘与触控上下文均完成开始、移动、存档、跨重载持久化、读档和许可视图检查，零页面与 console error。
+- **原生零漂移与标签基线**：`addons/`、`plugin.cfg`、原生 `project.godot`、`samples/sandbox/` 和 `tools/export_sandbox_release.py` 不改；冻结候选 ZIP 与冻结发行摘要不变，三套原生构建输入对照保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。因根级 `ASSETS_LICENSES.md` 与 `THIRD_PARTY_NOTICES.md` 会被打包注入，台账合规更新后 main 对旧 ZIP 的 `--verify-source` 仅这 2 个注入项不同（`212/214` 相同，`addons/` 207 个源码文件零差异）；`v0.1.0` 标签若沿用冻结 ZIP 必须选在已验证 `214/214` 的台账未变提交（本轮 `c9996113d215b0c766c5e129e964c6afc8461bda` 已实测通过），标签本身仍待另行授权。
+- **真实 Web 可玩**：单线程、无 GDExtension 的 Web 导出在 `game/` 输出；隔离工程开启 ETC2/ASTC 并使用已登记的 OFL CJK 子集解决 Web 中文方框。桌面键盘完成开始、移动、存档、跨重载持久化、读档（回存位置与备份证据）和许可视图翻页检查；触控上下文以真实 `touchscreen.tap` 完成落地页进入、开始游戏与虚拟 `C` 键打开菜单，两者均为零页面与 console error。
 - **安全与权限**：工作流只手动触发，默认不部署；`GOV-005` 只放行指定 `deploy` Job 的 `contents: read`、`pages: write`、`id-token: write`，工具测试覆盖反例。外部上线先确认 `DOCS_SNAPSHOT_ENABLED` 不意外触发中央站，再配置 Pages 自定义域名、证书与 HTTPS，公网哈希与浏览器复验通过后才回填公开入口链接。
 - **交付口径**：完成全部本地与线上验证并经独立只读复审后，路线图状态置为 `待确认` 等待维护者签收，不由实现方自行标为 `已验收`。`v0.1.0` 标签、GitHub Release、中央文档站上线、正式签名 CI 与 `0.2.0` 施工仍需另行授权。
 

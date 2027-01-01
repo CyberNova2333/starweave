@@ -21,6 +21,7 @@ from .common import (
 
 _PINNED_SHA_USES_RE = re.compile(r"^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*)@([0-9a-f]{40})$")
 _DOCS_SNAPSHOT_WORKFLOW_PATH = ".github/workflows/docs-pages.yml"
+_WEB_PREVIEW_WORKFLOW_PATH = ".github/workflows/web_preview.yml"
 _DOCS_SNAPSHOT_CALL_RE = re.compile(
     r"^CyberNova2333/cybernova-docs/\.github/workflows/build-snapshot\.yml@[0-9a-f]{40}$"
 )
@@ -1024,8 +1025,8 @@ def _check_repo_standard_and_meta(root: Path) -> list[Finding]:
                 )
 
         workflows = std_data.get("workflows")
-        if not isinstance(workflows, dict) or not set(workflows.keys()).issubset({"ci", "docsPages"}) or "ci" not in workflows:
-            findings.append(Finding("GOV-001", "error", std_rel, 0, "workflows 必须声明 ci（且仅允许 ci 与 docsPages）。"))
+        if not isinstance(workflows, dict) or not set(workflows.keys()).issubset({"ci", "docsPages", "webPreview"}) or "ci" not in workflows:
+            findings.append(Finding("GOV-001", "error", std_rel, 0, "workflows 必须声明 ci（且仅允许 ci、docsPages 与 webPreview）。"))
         else:
             ci_rel = workflows.get("ci")
             if not isinstance(ci_rel, str) or not _WORKFLOW_PATH_RE.match(ci_rel) or not (root / ci_rel).is_file():
@@ -1040,6 +1041,13 @@ def _check_repo_standard_and_meta(root: Path) -> list[Finding]:
             ):
                 findings.append(
                     Finding("GOV-001", "error", std_rel, 0, f"workflows.docsPages 路径无效或文件不存在：{docs_pages!r}")
+                )
+            web_preview = workflows.get("webPreview")
+            if web_preview is not None and (
+                not isinstance(web_preview, str) or not _WORKFLOW_PATH_RE.match(web_preview) or not (root / web_preview).is_file()
+            ):
+                findings.append(
+                    Finding("GOV-001", "error", std_rel, 0, f"workflows.webPreview 路径无效或文件不存在：{web_preview!r}")
                 )
 
     # GOV-002: meta.json 校验
@@ -1357,6 +1365,36 @@ def _check_permissions_map(
                 )
             )
     return findings
+
+
+_WEB_PREVIEW_REQUIRED_IF_OPERANDS = frozenset(
+    {
+        "github.event_name == 'workflow_dispatch'",
+        "github.ref == 'refs/heads/main'",
+        "inputs.deploy",
+        "vars.WEB_PREVIEW_ENABLED == 'true'",
+        "needs.build.result == 'success'",
+        "needs.verify.result == 'success'",
+    }
+)
+
+
+def _is_strict_web_preview_deploy_condition(raw_condition: object) -> bool:
+    if not isinstance(raw_condition, str):
+        return False
+    text = raw_condition.strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2].strip()
+    elif "${{" in text or "}}" in text:
+        return False
+    if not text or "||" in text:
+        return False
+    parts = [part.strip() for part in text.split("&&")]
+    return (
+        len(parts) == len(_WEB_PREVIEW_REQUIRED_IF_OPERANDS)
+        and len(set(parts)) == len(parts)
+        and set(parts) == _WEB_PREVIEW_REQUIRED_IF_OPERANDS
+    )
 
 
 def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
@@ -1766,6 +1804,7 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
                     "permissions_map": {},
                     "permissions_scalar": None,
                     "permissions_explicit_empty": False,
+                    "if_condition": None,
                 }
                 if job_raw_val.startswith(("{", "[")):
                     findings.append(
@@ -1920,6 +1959,9 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
                                 f"Job `{current_job}` 的 timeout-minutes 禁止使用多行引号标量。",
                             )
                         )
+                elif jkey == "if":
+                    job_rec["if_condition"] = jval if jval and not _BLOCK_SCALAR_RE.match(jraw) else None
+                    last_job_scalar_key = None
                 elif jkey == "steps":
                     job_rec["has_steps"] = True
                     if jraw.startswith("["):
@@ -2269,6 +2311,7 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
 
     # 逐 Job 校验 GOV-004 / GOV-005 / GOV-006
     snapshot_write_granted = False
+    web_preview_pages_write_granted = False
     for job_id, rec in jobs.items():
         job_name = rec["name"]
         findings.extend(
@@ -2280,7 +2323,7 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
             )
         )
 
-        # Job 级 permissions 严禁提升 write 权限或留空未声明（ADR-0018 仅对 docs-pages.yml 中固定 SHA 调用中央文档站快照的纯复用 Job 放行 contents: write）
+        # Job 级 permissions 默认禁止写权限；仅按 ADR-0018 / ADR-0020 放行特定文件与特定 Job 的最小组合。
         job_uses = rec["uses"]
         allowed_job_write_keys: frozenset[str] = frozenset()
         if (
@@ -2296,6 +2339,24 @@ def _check_single_workflow(rel_path: str, text: str) -> list[Finding]:
         ):
             snapshot_write_granted = True
             allowed_job_write_keys = frozenset({"contents"})
+
+        condition = rec.get("if_condition")
+        jperm_map_for_grant = rec["permissions_map"]
+        if (
+            rel_path == _WEB_PREVIEW_WORKFLOW_PATH
+            and job_id == "deploy"
+            and not web_preview_pages_write_granted
+            and isinstance(jperm_map_for_grant, dict)
+            and set(jperm_map_for_grant.keys()) == {"contents", "pages", "id-token"}
+            and str(jperm_map_for_grant.get("contents", "")).lower() == "read"
+            and str(jperm_map_for_grant.get("pages", "")).lower() == "write"
+            and str(jperm_map_for_grant.get("id-token", "")).lower() == "write"
+            and bool(rec["has_steps"])
+            and int(rec["uses_count"]) == 0  # type: ignore[arg-type]
+            and _is_strict_web_preview_deploy_condition(condition)
+        ):
+            web_preview_pages_write_granted = True
+            allowed_job_write_keys = frozenset({"pages", "id-token"})
 
         jperm_line = int(rec["permissions_line"])  # type: ignore[arg-type]
         if jperm_line > 0:

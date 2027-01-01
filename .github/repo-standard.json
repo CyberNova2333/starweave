@@ -29,6 +29,7 @@
   },
   "workflows": {
     "ci": ".github/workflows/ci.yml",
-    "docsPages": ".github/workflows/docs-pages.yml"
+    "docsPages": ".github/workflows/docs-pages.yml",
+    "webPreview": ".github/workflows/web_preview.yml"
   }
 }
