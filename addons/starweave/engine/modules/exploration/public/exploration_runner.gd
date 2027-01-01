@@ -246,6 +246,11 @@ func get_active_mode_id() -> StringName:
 	return _active_mode_id if (_is_active_room_alive() or _suspended) else &""
 
 
+## 只读返回当前绑定的默认探索模式 ID（未绑定具名默认时为 &""，供上层核对玩家开放清单，ADR-0016）。
+func get_default_mode_id() -> StringName:
+	return _default_mode_id
+
+
 func get_active_mode() -> ExplorationMode:
 	return _active_mode if (_is_active_room_alive() or _suspended) else null
 
