@@ -10,6 +10,8 @@ extends Node
 signal dialogue_started(dialogue_id: String, cue: String)
 signal line_presented(line: DialogueLineView)
 signal dialogue_ended(dialogue_id: String)
+## 仅在对话自然到达终结且暂存提交成功后发出一次；主动取消、离树中止、启动或提交失败均不发出（ADR-0016）。
+signal dialogue_completed(dialogue_id: String)
 
 var _world: WorldState = null
 var _catalog: ActionCatalog = null
@@ -186,6 +188,8 @@ func start_dialogue(dialogue_id: String, cue: String = "start") -> Error:
 		if is_instance_valid(self):
 			_busy = false
 			dialogue_ended.emit(clean_id)
+			if is_instance_valid(self):
+				dialogue_completed.emit(clean_id)
 		return OK
 
 	var first_line := (parsed["line"] as DialogueLineView).clone()
@@ -268,6 +272,8 @@ func start_dialogue(dialogue_id: String, cue: String = "start") -> Error:
 				if is_instance_valid(self):
 					_busy = false
 					dialogue_ended.emit(clean_id)
+					if is_instance_valid(self):
+						dialogue_completed.emit(clean_id)
 				return OK
 			_current_line = (parsed["line"] as DialogueLineView).clone()
 
@@ -406,6 +412,8 @@ func advance(choice_index: int = -1) -> Error:
 		_busy = false
 		if not ended_id.is_empty():
 			dialogue_ended.emit(ended_id)
+			if is_instance_valid(self):
+				dialogue_completed.emit(ended_id)
 		return OK
 
 	_current_line = (parsed["line"] as DialogueLineView).clone()
