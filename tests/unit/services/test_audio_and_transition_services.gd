@@ -70,6 +70,70 @@ func test_bgm_persists_across_rooms_and_restores_position_after_battle() -> void
 	assert_eq(sfx_played, [&"sfx_hit"])
 
 
+func test_bgm_snapshot_token_release_preserves_outer_and_newer_snapshots() -> void:
+	var field_stream := _make_dummy_stream(120.0)
+	var cutscene_stream := _make_dummy_stream(90.0)
+	var battle_stream := _make_dummy_stream(60.0)
+	var epilogue_stream := _make_dummy_stream(60.0)
+
+	var changed_events: Array[StringName] = []
+	var stopped_events: Array[StringName] = []
+	_audio.bgm_changed.connect(func(tid: StringName, _pos: float) -> void: changed_events.append(tid))
+	_audio.bgm_stopped.connect(func(tid: StringName) -> void: stopped_events.append(tid))
+
+	# 1. 非法/不存在令牌防御
+	assert_error_code(_audio.release_bgm_snapshot(0, false), ERR_INVALID_PARAMETER)
+	assert_error_code(_audio.release_bgm_snapshot(-5, true), ERR_INVALID_PARAMETER)
+	assert_error_code(_audio.release_bgm_snapshot(999, false), ERR_DOES_NOT_EXIST)
+
+	# 2. 正常栈顶按令牌恢复
+	assert_error_code(_audio.play_bgm(&"bgm_field", field_stream), OK)
+	_audio.advance_bgm_clock(14.0)
+	var t_battle := _audio.push_bgm_snapshot_token()
+	assert_true(t_battle > 0)
+	assert_error_code(_audio.play_bgm(&"bgm_battle", battle_stream), OK)
+	assert_error_code(_audio.release_bgm_snapshot(t_battle, true), OK)
+	assert_eq(_audio.get_current_bgm_id(), &"bgm_field")
+	assert_true(absf(_audio.get_bgm_position_sec() - 14.0) < 0.05)
+	assert_eq(_audio.get_bgm_stack_depth(), 0)
+	assert_error_code(_audio.release_bgm_snapshot(t_battle, true), ERR_DOES_NOT_EXIST, "重复释放同一令牌必须返回 ERR_DOES_NOT_EXIST")
+
+	# 3. 外层剧情压栈 + 内层战斗压栈 + 外部接管切歌 -> 静默释放战斗令牌，保留外层剧情快照且零多余信号
+	assert_error_code(_audio.push_bgm_snapshot(), OK) # 保存 bgm_field
+	assert_error_code(_audio.play_bgm(&"bgm_cutscene", cutscene_stream), OK)
+	var t_inner := _audio.push_bgm_snapshot_token() # 保存 bgm_cutscene
+	assert_true(t_inner > 0)
+	assert_error_code(_audio.play_bgm(&"bgm_battle", battle_stream), OK)
+	assert_eq(_audio.get_bgm_stack_depth(), 2)
+	assert_error_code(_audio.play_bgm(&"bgm_epilogue", epilogue_stream), OK)
+
+	var before_changed := changed_events.size()
+	var before_stopped := stopped_events.size()
+	assert_error_code(_audio.release_bgm_snapshot(t_inner, false), OK)
+	assert_eq(_audio.get_bgm_stack_depth(), 1, "静默释放内层令牌后必须仅保留外层剧情快照")
+	assert_eq(_audio.get_current_bgm_id(), &"bgm_epilogue", "静默释放绝不得覆盖外部已接管的曲目")
+	assert_eq(changed_events.size(), before_changed, "静默释放绝不得产生多余 bgm_changed 信号")
+	assert_eq(stopped_events.size(), before_stopped, "静默释放绝不得产生多余 bgm_stopped 信号")
+	assert_error_code(_audio.pop_and_restore_bgm(), OK)
+	assert_eq(_audio.get_current_bgm_id(), &"bgm_field", "外层剧情弹栈必须正确恢复地图曲目")
+	assert_eq(_audio.get_bgm_stack_depth(), 0)
+
+	# 4. 乱序释放（旧令牌下方已叠入外部新快照）：即使传 restore_playback=true 也仅移除旧条目，绝不覆盖新曲或误删新栈顶
+	var t_old := _audio.push_bgm_snapshot_token()
+	assert_error_code(_audio.play_bgm(&"bgm_battle", battle_stream), OK)
+	var t_new := _audio.push_bgm_snapshot_token()
+	assert_error_code(_audio.play_bgm(&"bgm_cutscene", cutscene_stream), OK)
+	assert_eq(_audio.get_bgm_stack_depth(), 2)
+	var pre_ooo_changed := changed_events.size()
+	assert_error_code(_audio.release_bgm_snapshot(t_old, true), OK)
+	assert_eq(_audio.get_bgm_stack_depth(), 1)
+	assert_eq(_audio.get_current_bgm_id(), &"bgm_cutscene", "非栈顶令牌释放绝不得覆盖当前播放曲目")
+	assert_eq(changed_events.size(), pre_ooo_changed)
+	assert_error_code(_audio.release_bgm_snapshot(t_new, true), OK)
+	assert_eq(_audio.get_current_bgm_id(), &"bgm_battle")
+	assert_eq(_audio.get_bgm_stack_depth(), 0)
+
+
 func test_scene_transition_replaces_room_and_keeps_original_on_failure() -> void:
 	var initial_room := Node.new()
 	initial_room.name = "Village"
