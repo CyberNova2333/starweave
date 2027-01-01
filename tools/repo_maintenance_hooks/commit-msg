@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""Git commit-msg 离线本地护栏：校验 Conventional Commits 中文标题与正文信息卫生。"""
+"""Git commit-msg 离线本地护栏：校验 Conventional Commits 中文标题与完整提交信息安全卫生。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,60 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from checks.commit_rules import validate_commit_message  # noqa: E402
+from checks.common import run_git  # noqa: E402
+
+
+def _is_active_merge(root: Path) -> bool:
+    proc = run_git(root, ["rev-parse", "--git-path", "MERGE_HEAD"])
+    if proc.returncode != 0:
+        return False
+    merge_head_rel = proc.stdout.decode("utf-8", errors="replace").strip()
+    merge_head_path = Path(merge_head_rel) if Path(merge_head_rel).is_absolute() else (root / merge_head_rel)
+    return merge_head_path.is_file()
+
+
+_DETERMINISTIC_DIFF_FLAGS = [
+    "-c",
+    "color.diff=never",
+    "-c",
+    "diff.external=",
+    "-c",
+    "diff.noprefix=false",
+    "-c",
+    "diff.mnemonicPrefix=false",
+    "diff",
+    "--cached",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-textconv",
+]
+
+
+def _get_cached_diff_candidates(root: Path) -> list[str]:
+    """获取确定性真实暂存差异候选集（兼容常规 `git commit -v` 与 `git commit --amend -v`）。"""
+    candidates: list[str] = []
+    proc = run_git(root, _DETERMINISTIC_DIFF_FLAGS, timeout=30.0)
+    if proc.returncode == 0:
+        text = proc.stdout.decode("utf-8", errors="replace")
+        if text.strip():
+            candidates.append(text)
+
+    # 兼容 `git commit --amend -v`：对比 HEAD^（或无父提交时对比空树）
+    parent_proc = run_git(root, ["rev-parse", "--verify", "HEAD^"], timeout=10.0)
+    if parent_proc.returncode == 0:
+        amend_base = "HEAD^"
+    else:
+        empty_proc = run_git(root, ["hash-object", "-t", "tree", "--stdin"], stdin_data=b"", timeout=10.0)
+        amend_base = empty_proc.stdout.decode("utf-8", errors="replace").strip() if empty_proc.returncode == 0 else ""
+
+    if amend_base:
+        amend_proc = run_git(root, [*_DETERMINISTIC_DIFF_FLAGS, amend_base], timeout=30.0)
+        if amend_proc.returncode == 0:
+            amend_text = amend_proc.stdout.decode("utf-8", errors="replace")
+            if amend_text.strip() and amend_text not in candidates:
+                candidates.append(amend_text)
+
+    return candidates
 
 
 def main(argv: list[str]) -> int:
@@ -29,7 +83,17 @@ def main(argv: list[str]) -> int:
         print(f"[commit-msg] 无法读取提交信息文件：{exc}", file=sys.stderr)
         return 1
 
-    findings = validate_commit_message(raw_text, source_label="COMMIT_EDITMSG")
+    expected_diffs: list[str] | None = None
+    if "# ------------------------ >8 ------------------------" in raw_text:
+        expected_diffs = _get_cached_diff_candidates(ROOT)
+
+    findings = validate_commit_message(
+        raw_text,
+        source_label="COMMIT_EDITMSG",
+        strip_git_comments=True,
+        allow_merge_subject=_is_active_merge(ROOT),
+        expected_cached_diffs=expected_diffs,
+    )
     if findings:
         print("[commit-msg] 提交信息未通过规范或信息卫生检查，已阻断本次提交：", file=sys.stderr)
         for item in findings:

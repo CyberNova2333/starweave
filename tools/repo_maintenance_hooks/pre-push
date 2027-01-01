@@ -2,7 +2,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # 本文件为 Starweave · 星织 第一方源码，适用 GNU AGPL-3.0-only 及根目录
 # LICENSE-ADDITIONAL_TERMS-zh-CN.md（v1.6.7-r4）附加条款。
-"""Git pre-push 离线本地护栏：复核全部待推送提交历史并严格核验安全白名单。"""
+"""Git pre-push 离线本地护栏：
+按目标远端复核全部待推送提交历史（含 Evil Merge / Typechange / force-push），
+并直接从待推顶端提交树核验安全白名单（绝不信任未提交工作区白名单）。
+"""
 
 from __future__ import annotations
 
@@ -14,95 +17,45 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from checks.commit_rules import validate_commit_message  # noqa: E402
-from checks.common import Finding, load_allowlist, run_git  # noqa: E402
-from checks.security_hygiene import check_blob_security  # noqa: E402
-
-ZERO_SHA = "0" * 40
-
-
-def _commits_to_push(root: Path, local_sha: str, remote_sha: str) -> list[str]:
-    if local_sha == ZERO_SHA:
-        return []
-    if remote_sha == ZERO_SHA:
-        proc = run_git(root, ["rev-list", local_sha, "--not", "--remotes"])
-    else:
-        proc = run_git(root, ["rev-list", f"{remote_sha}..{local_sha}"])
-    if proc.returncode != 0:
-        return []
-    return [line.strip() for line in proc.stdout.decode("utf-8", errors="replace").splitlines() if line.strip()]
+from checks.common import Finding  # noqa: E402
+from checks.history_audit import (  # noqa: E402
+    ZERO_SHA,
+    HistoryAuditCache,
+    audit_commit,
+    load_allowlist_at_commit,
+    resolve_push_commits,
+)
 
 
-def _commit_touched_paths(root: Path, sha: str) -> list[str]:
-    proc = run_git(
-        root,
-        ["diff-tree", "--no-commit-id", "--name-status", "-r", "--root", "-z", "--diff-filter=ACMR", sha],
-    )
-    if proc.returncode != 0:
-        return []
-    tokens = [tok.decode("utf-8", errors="surrogateescape") for tok in proc.stdout.split(b"\x00") if tok]
-    paths: list[str] = []
-    idx = 0
-    while idx < len(tokens):
-        status = tokens[idx]
-        idx += 1
-        if status.startswith(("R", "C")):
-            if idx + 1 < len(tokens):
-                paths.append(tokens[idx + 1])
-            idx += 2
-        else:
-            if idx < len(tokens):
-                paths.append(tokens[idx])
-            idx += 1
-    return paths
-
-
-def _audit_commit(root: Path, sha: str, allowlist: dict[str, dict[str, object]]) -> list[Finding]:
-    findings: list[Finding] = []
-    short_sha = sha[:8]
-
-    # 1. 复核提交信息与正文安全
-    msg_proc = run_git(root, ["log", "-1", "--format=%B", sha])
-    if msg_proc.returncode == 0:
-        raw_msg = msg_proc.stdout.decode("utf-8", errors="replace")
-        findings.extend(validate_commit_message(raw_msg, source_label=f"commit:{short_sha}"))
-
-    # 2. 复核该提交新增或修改的全部文件内容
-    for rel in _commit_touched_paths(root, sha):
-        blob_proc = run_git(root, ["show", f"{sha}:{rel}"])
-        if blob_proc.returncode != 0:
-            continue
-        blob_findings = check_blob_security(rel, blob_proc.stdout, allowlist)
-        for bf in blob_findings:
-            findings.append(
-                Finding(
-                    rule_id=bf.rule_id,
-                    severity=bf.severity,
-                    path=f"{short_sha}:{bf.path}",
-                    line=bf.line,
-                    message=bf.message,
-                    hint=bf.hint,
-                )
-            )
-
-    return findings
-
-
-def main() -> int:
-    allowlist, findings = load_allowlist(ROOT)
+def main(argv: list[str]) -> int:
+    remote_name = argv[1].strip() if len(argv) >= 2 and argv[1].strip() else None
     stdin_lines = [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
 
+    findings: list[Finding] = []
     seen_commits: set[str] = set()
+    cache = HistoryAuditCache()
+
     for line in stdin_lines:
         parts = line.split()
         if len(parts) < 4:
             continue
         _, local_sha, _, remote_sha = parts[:4]
-        for sha in _commits_to_push(ROOT, local_sha, remote_sha):
+        if local_sha == ZERO_SHA:
+            continue
+
+        # 1. 强校验该待推送分支顶端提交存在且合法的 .repo-security-allowlist.json
+        _, allowlist_findings = load_allowlist_at_commit(ROOT, local_sha, require_present=True, cache=cache)
+        findings.extend(allowlist_findings)
+
+        commits, range_findings = resolve_push_commits(ROOT, local_sha, remote_sha, remote_name=remote_name)
+        findings.extend(range_findings)
+
+        # 2. 每条历史提交按自身树独立审计并复用不可变 blob/白名单内容寻址缓存
+        for sha in commits:
             if sha in seen_commits:
                 continue
             seen_commits.add(sha)
-            findings.extend(_audit_commit(ROOT, sha, allowlist))
+            findings.extend(audit_commit(ROOT, sha, cache=cache))
 
     if findings:
         print("[pre-push] 待推送历史或安全白名单核验未通过，已阻断推送：", file=sys.stderr)
@@ -114,4 +67,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv))
