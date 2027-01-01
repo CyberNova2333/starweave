@@ -168,7 +168,7 @@ flowchart LR
 
 ## 五、产品指南与构建边界
 
-[产品指南](../guide/index.md)直接来自 `docs/guide/`。独立的 [VitePress 站点](../../docs-site/README.md)读取该目录，在构建时把指向仓库其他目录的链接转到源文件。共享主题、字体和前端依赖留在 `docs-site/`，Godot 通过 `.gdignore` 跳过整个目录。引擎、沙盒与三层门禁不要求 Node.js 或 pnpm。中央站只接收独立构建的静态快照，发布与治理边界见 [ADR-0018](../adr/ADR-0018-step5e-bilingual-docs-site-and-central-snapshot.md)。
+[产品指南](../guide/index.md)直接来自 `docs/guide/`。独立的 [VitePress 站点](../../docs-site/README.md)读取该目录，在构建时把指向仓库其他目录的链接转到源文件。共享主题、字体和前端依赖留在 `docs-site/`，Godot 通过 `.gdignore` 跳过整个目录。引擎、沙盒与三层门禁不要求 Node.js 或 pnpm。中央站只接收独立构建的静态快照，发布与治理边界见 [ADR-0018](../adr/ADR-0018-step5e-bilingual-docs-site-and-central-snapshot.md)；中央来源快照的触发与自动通知机制按维护者后续决定采用与兄弟项目一致的做法（同提交只读 `verify` 通过后在 `main` 直接发布来源快照并通知中央聚合），其替代范围与凭据边界见 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md)。提交正文分段规范同样记录于 ADR-0021。
 
 ## 六、品牌母版与网页预览交付
 
