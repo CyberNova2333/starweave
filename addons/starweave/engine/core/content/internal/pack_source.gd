@@ -34,16 +34,17 @@ static func open_path(path: String) -> Dictionary:
 		return _fail("INVALID_SOURCE_PATH", "内容包路径包含 NUL 字节。")
 
 	var lower := trimmed.to_lower()
+	var safe_label := _safe_label_from_path(trimmed)
 	if lower.ends_with(".pck"):
-		return _fail("FORBIDDEN_PCK_ARCHIVE", "严禁通过 .pck 装载外部内容包，请使用目录或 .zip 纯数据包。")
+		return _fail("FORBIDDEN_PCK_ARCHIVE", "严禁通过 .pck 装载外部内容包，请使用目录或 .zip 纯数据包。", safe_label)
 
 	if DirAccess.dir_exists_absolute(trimmed):
 		return _load_from_directory(trimmed)
 	if FileAccess.file_exists(trimmed):
 		if not lower.ends_with(".zip"):
-			return _fail("UNSUPPORTED_PACK_SOURCE", "文件内容包仅支持 .zip 只读归档：%s" % trimmed)
+			return _fail("UNSUPPORTED_PACK_SOURCE", "文件内容包仅支持 .zip 只读归档：%s" % safe_label, safe_label)
 		return _load_from_zip(trimmed)
-	return _fail("PACK_SOURCE_NOT_FOUND", "内容包路径不存在：%s" % trimmed)
+	return _fail("PACK_SOURCE_NOT_FOUND", "内容包路径不存在：%s" % safe_label, safe_label)
 
 
 func has_file(rel_path: String) -> bool:
@@ -138,7 +139,7 @@ static func validate_relative_path(raw_path: String) -> Dictionary:
 static func _load_from_directory(root_dir: String) -> Dictionary:
 	var src := new()
 	src.source_kind = SOURCE_KIND_DIRECTORY
-	src.source_label = root_dir.get_file()
+	src.source_label = _safe_label_from_path(root_dir)
 	if src.source_label.is_empty():
 		src.source_label = "directory"
 
@@ -705,12 +706,23 @@ static func _u32(buf: PackedByteArray, offset: int) -> int:
 	)
 
 
-static func _fail(code: String, message: String) -> Dictionary:
+static func _safe_label_from_path(raw_path: String) -> String:
+	var norm := raw_path.strip_edges().replace("\\", "/")
+	while norm.ends_with("/") and norm.length() > 1:
+		norm = norm.left(norm.length() - 1)
+	var base := norm.get_file()
+	return base if not base.is_empty() else norm
+
+
+static func _fail(code: String, message: String, label: String = "") -> Dictionary:
+	var diag: Dictionary = {
+		"code": code,
+		"pack_id": "",
+		"message": message,
+	}
+	if not label.is_empty():
+		diag["source_label"] = label
 	return {
 		"ok": false,
-		"diagnostic": {
-			"code": code,
-			"pack_id": "",
-			"message": message,
-		},
+		"diagnostic": diag,
 	}

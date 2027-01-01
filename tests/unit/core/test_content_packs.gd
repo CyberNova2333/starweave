@@ -548,6 +548,120 @@ func test_get_resource_bytes_dedup_override_immutability_and_zero_source_retenti
 	assert_eq(internal_blobs.size(), 2, "4 个资源 ID 指向 2 份不同内容，内部去重池应严格为 2 块")
 
 
+func test_pack_loader_diagnostics_attach_source_labels_and_distinguish_dep_errors() -> void:
+	var loader := PackLoader.new()
+
+	# 1. 多包中混入缺少 pack.json 的 ZIP：即使尚未解析出 pack_id，也必须通过 source_label 定位到具体文件名且不泄露宿主绝对路径
+	var good_zip := _tmp_root.path_join("good_pack.zip")
+	_build_zip(good_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "good_pack",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+	})
+	var bad_zip := _tmp_root.path_join("broken_no_manifest.zip")
+	_build_zip(bad_zip, {"README.txt": "missing pack.json"})
+	var missing_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([good_zip, bad_zip]))
+	assert_false(missing_res.ok)
+	assert_true(missing_res.has_code("MISSING_MANIFEST"))
+	assert_eq(missing_res.diagnostics.size(), 1)
+	assert_eq(String(missing_res.diagnostics[0].get("pack_id", "")), "")
+	assert_eq(String(missing_res.diagnostics[0].get("source_label", "")), "broken_no_manifest.zip", "缺 pack.json 诊断必须标明故障文件名")
+	assert_eq(int(missing_res.diagnostics[0].get("source_index", -1)), 1)
+	assert_false(String(missing_res.diagnostics[0].get("message", "")).contains(_tmp_root), "诊断消息不应无必要暴露宿主绝对路径")
+
+	# 2. 不存在的路径同样仅返回安全文件名作为 source_label，不泄露完整宿主路径
+	var not_found_path := _tmp_root.path_join("ghost_pack.zip")
+	var nf_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([not_found_path]))
+	assert_false(nf_res.ok)
+	assert_true(nf_res.has_code("PACK_SOURCE_NOT_FOUND"))
+	assert_eq(String(nf_res.diagnostics[0].get("source_label", "")), "ghost_pack.zip")
+	assert_false(String(nf_res.diagnostics[0].get("message", "")).contains(_tmp_root))
+
+	# 3. 依赖顺序颠倒 vs 依赖缺失：同样保持原错误码并附带 source_label，文案区分「顺序排在后面」与「缺少必需前置包」
+	var child_zip := _tmp_root.path_join("child_addon.zip")
+	_build_zip(child_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "child_addon",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"dependencies": [{"id": "good_pack", "min_version": "1.0.0"}],
+		}),
+	})
+	var order_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([child_zip, good_zip]))
+	assert_false(order_res.ok)
+	assert_true(order_res.has_code("MISSING_OR_OUT_OF_ORDER_DEPENDENCY"))
+	assert_eq(String(order_res.diagnostics[0].get("pack_id", "")), "child_addon")
+	assert_eq(String(order_res.diagnostics[0].get("source_label", "")), "child_addon.zip")
+	assert_true(String(order_res.diagnostics[0].get("message", "")).contains("排在其之后"), "依赖已安装但顺序错误时应明确提示调序")
+
+	var absent_dep_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([child_zip]))
+	assert_false(absent_dep_res.ok)
+	assert_true(absent_dep_res.has_code("MISSING_OR_OUT_OF_ORDER_DEPENDENCY"))
+	assert_eq(String(absent_dep_res.diagnostics[0].get("source_label", "")), "child_addon.zip")
+	assert_true(String(absent_dep_res.diagnostics[0].get("message", "")).contains("缺少必需的前置包"), "前置包未安装时应明确提示缺失")
+
+	# 4. 重复包 ID 冲突提示两个来源文件名
+	var good_dup_zip := _tmp_root.path_join("good_pack_copy.zip")
+	_build_zip(good_dup_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "good_pack",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+	})
+	var dup_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([good_zip, good_dup_zip]))
+	assert_false(dup_res.ok)
+	assert_true(dup_res.has_code("DUPLICATE_PACK_ID"))
+	assert_eq(String(dup_res.diagnostics[0].get("source_label", "")), "good_pack_copy.zip")
+	assert_true(String(dup_res.diagnostics[0].get("message", "")).contains("good_pack.zip"))
+	assert_true(String(dup_res.diagnostics[0].get("message", "")).contains("good_pack_copy.zip"))
+
+	# 5. 带尾斜杠目录路径仍保留真实目录名作为 source_label（不退化为 "directory"）
+	var trail_dir := _tmp_root.path_join("trailing_bad_dir")
+	_write_text(trail_dir.path_join("notes.txt"), "missing pack json")
+	var trail_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([trail_dir + "/"]))
+	assert_false(trail_res.ok)
+	assert_true(trail_res.has_code("MISSING_MANIFEST"))
+	assert_eq(String(trail_res.diagnostics[0].get("source_label", "")), "trailing_bad_dir")
+
+	# 6. 玩法包误依赖排在后面的资源包 -> 一步直接报告 INVALID_DEPENDENCY_KIND（不误导玩家先调序）
+	var dp_dep_rp_zip := _tmp_root.path_join("dp_needs_rp.zip")
+	_build_zip(dp_dep_rp_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "dp_needs_rp",
+			"kind": "datapack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+			"dependencies": [{"id": "later_rp", "min_version": "1.0.0"}],
+		}),
+	})
+	var later_rp_zip := _tmp_root.path_join("later_rp.zip")
+	_build_zip(later_rp_zip, {
+		"pack.json": JSON.stringify({
+			"schema_version": 1,
+			"id": "later_rp",
+			"kind": "resourcepack",
+			"version": "1.0.0",
+			"engine_compat": {"min": "0.1.0"},
+		}),
+		"resources.json": "{}",
+	})
+	var kind_res := loader.load_packs("0.1.0", {}, {}, PackedStringArray([dp_dep_rp_zip, later_rp_zip]))
+	assert_false(kind_res.ok)
+	assert_true(kind_res.has_code("INVALID_DEPENDENCY_KIND"))
+	assert_eq(String(kind_res.diagnostics[0].get("source_label", "")), "dp_needs_rp.zip")
+	assert_true(String(kind_res.diagnostics[0].get("message", "")).contains("later_rp.zip"))
+
+
 func _write_text(abs_path: String, content: String) -> void:
 	DirAccess.make_dir_recursive_absolute(abs_path.get_base_dir())
 	var f := FileAccess.open(abs_path, FileAccess.WRITE)
