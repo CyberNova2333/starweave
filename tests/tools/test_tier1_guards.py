@@ -27,7 +27,7 @@ from checks.arch_contracts import run_arch_contract_checks  # noqa: E402
 from checks.commit_rules import validate_commit_message  # noqa: E402
 from checks.common import Finding, build_scan_context, list_repo_files, load_allowlist  # noqa: E402
 from checks.license_audit import run_license_audit_checks  # noqa: E402
-from checks.repo_governance import run_repo_governance_checks  # noqa: E402
+from checks.repo_governance import _check_single_workflow, run_repo_governance_checks  # noqa: E402
 from checks.security_hygiene import (  # noqa: E402
     check_blob_security,
     check_forbidden_path,
@@ -2590,7 +2590,7 @@ class TestCommitMessageAndHooksIntegration(unittest.TestCase):
             p_venv = git(["commit", "-m", "chore(guard): 尝试在 .venv 中偷渡脚本"], expect_ok=False)
             self.assertNotEqual(p_venv.returncode, 0, ".venv 下违规文件必须被 pre-commit 阻断")
 
-    def test_step5e_frontend_cache_sec004(self) -> None:
+    def test_step5e_docs_pages_scoped_gov005_and_frontend_cache_sec004(self) -> None:
         # SEC-004: 前端依赖与 VitePress 构建缓存目录必须硬阻断
         for forbidden_rel in (
             "docs-site/node_modules/vitepress/index.js",
@@ -2600,6 +2600,83 @@ class TestCommitMessageAndHooksIntegration(unittest.TestCase):
             finding = check_forbidden_path(forbidden_rel)
             self.assertIsNotNone(finding, forbidden_rel)
             self.assertEqual(finding.rule_id, "SEC-004")
+
+        # GOV-005: 正例 —— docs-pages.yml 包含只读 verify 前置 Job + 固定 40 位 SHA 中央文档站快照 Job（needs: verify）
+        valid_docs_pages = """name: 文档站自动快照发布
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: docs-pages
+  cancel-in-progress: false
+jobs:
+  verify:
+    name: 校验文档双语完整性和站内链接
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - run: node docs-site/tools/check-links.mjs --require-bilingual
+  snapshot:
+    name: 发布文档站快照
+    needs: verify
+    permissions:
+      contents: write
+    uses: CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@e1490d6dbbd914aa3318372f65c7a38563661bd6
+"""
+        self.assertEqual(_check_single_workflow(".github/workflows/docs-pages.yml", valid_docs_pages), [])
+
+        # 反例 0: 前置步骤型 verify Job 试图提升 contents: write 必须被 GOV-005 拦截
+        bad_verify_write = valid_docs_pages.replace(
+            "    permissions:\n      contents: read\n    steps:",
+            "    permissions:\n      contents: write\n    steps:",
+        )
+        f_verify_write = _check_single_workflow(".github/workflows/docs-pages.yml", bad_verify_write)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_verify_write), f_verify_write)
+
+        # 反例 1: 同一配置放在 ci.yml 中必须拦截
+        f_ci = _check_single_workflow(".github/workflows/ci.yml", valid_docs_pages)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_ci), f_ci)
+
+        # 反例 2: docs-pages.yml 顶层 permissions 升级为 write 必须拦截
+        bad_top = valid_docs_pages.replace("permissions:\n  contents: read", "permissions:\n  contents: write")
+        f_top = _check_single_workflow(".github/workflows/docs-pages.yml", bad_top)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_top), f_top)
+
+        # 反例 3: docs-pages.yml 中额外附加 packages: write 或 write-all 必须拦截
+        bad_extra_perm = valid_docs_pages.replace("      contents: write", "      contents: write\n      packages: write")
+        f_extra = _check_single_workflow(".github/workflows/docs-pages.yml", bad_extra_perm)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_extra), f_extra)
+
+        bad_scalar = valid_docs_pages.replace("    permissions:\n      contents: write", "    permissions: write-all")
+        f_scalar = _check_single_workflow(".github/workflows/docs-pages.yml", bad_scalar)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_scalar), f_scalar)
+
+        # 反例 4: 调用非官方中央仓或未固定 SHA 或混入 steps/runs-on 均必须拦截
+        bad_repo = valid_docs_pages.replace("CyberNova2333/cybernova-docs", "other-org/cybernova-docs")
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in _check_single_workflow(".github/workflows/docs-pages.yml", bad_repo)))
+
+        bad_ref = valid_docs_pages.replace("@e1490d6dbbd914aa3318372f65c7a38563661bd6", "@main")
+        f_ref = _check_single_workflow(".github/workflows/docs-pages.yml", bad_ref)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_ref), f_ref)
+
+        bad_steps = valid_docs_pages + "    runs-on: ubuntu-latest\n    timeout-minutes: 20\n    steps:\n      - run: echo hi\n"
+        f_steps = _check_single_workflow(".github/workflows/docs-pages.yml", bad_steps)
+        self.assertTrue(any(f.rule_id == "GOV-005" for f in f_steps), f_steps)
+
+        # 即使两个 Job 都指向中央站固定版本，也只能放行一次写权限。
+        second = "  second:" + valid_docs_pages.split("  snapshot:", 1)[1]
+        for suffix in ("    runs-on: ubuntu-latest\n", second):
+            with self.subTest(suffix=suffix):
+                findings = _check_single_workflow(".github/workflows/docs-pages.yml", valid_docs_pages + suffix)
+                self.assertTrue(any(f.rule_id == "GOV-005" for f in findings), findings)
 
 
 if __name__ == "__main__":
