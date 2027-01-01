@@ -376,7 +376,8 @@ static func _build_pack_mismatch_result(compat: Dictionary, backup_ok: bool) -> 
 		ERR_FILE_UNRECOGNIZED,
 		String(compat["code"]),
 		"存档记录的玩法数据包组合与当前不兼容，已保留原档，请恢复所需内容包或提供迁移规则。",
-		backup_ok
+		backup_ok,
+		compat.get("expected_datapacks", []) as Array
 	)
 	mismatch.missing_packs = compat["missing_packs"]
 	mismatch.added_packs = compat["added_packs"]

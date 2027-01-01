@@ -30,6 +30,11 @@ var missing_packs: PackedStringArray = PackedStringArray()
 var added_packs: PackedStringArray = PackedStringArray()
 var incompatible_packs: Array[Dictionary] = []
 var order_changed: bool = false
+var _expected_datapacks: Array[Dictionary] = _freeze_expected_datapacks([])
+## 存档记录的有序期望数据包只读列表（外层数组与内层 {"id", "version"} 字典均只读，无公开 setter，ADR-0016）。
+var expected_datapacks: Array[Dictionary]:
+	get:
+		return _expected_datapacks
 
 
 static func success(
@@ -51,7 +56,8 @@ static func failure(
 	err_code: Error,
 	status_code: String,
 	msg: String,
-	has_backup: bool = false
+	has_backup: bool = false,
+	expected_packs: Array = []
 ) -> SaveOperationResult:
 	var res := SaveOperationResult.new()
 	res.ok = false
@@ -59,4 +65,23 @@ static func failure(
 	res.code = status_code
 	res.message = msg
 	res.backup_available = has_backup
+	res._expected_datapacks = _freeze_expected_datapacks(expected_packs)
 	return res
+
+
+static func _freeze_expected_datapacks(raw_items: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for item in raw_items:
+		if not (item is Dictionary):
+			continue
+		var d := item as Dictionary
+		var id_raw: Variant = d.get("id", "")
+		var ver_raw: Variant = d.get("version", "")
+		var clean: Dictionary = {
+			"id": String(id_raw) if id_raw is String else "",
+			"version": String(ver_raw) if ver_raw is String else "",
+		}
+		clean.make_read_only()
+		out.append(clean)
+	out.make_read_only()
+	return out

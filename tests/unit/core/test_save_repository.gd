@@ -447,6 +447,25 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	assert_false(miss_res.ok)
 	assert_eq(miss_res.code, SaveOperationResult.CODE_PACK_MISMATCH)
 	assert_eq(miss_res.missing_packs, PackedStringArray(["pack_b"]))
+	assert_eq(miss_res.expected_datapacks.size(), 2, "缺包结果必须携带存档记录的有序期望数据包列表")
+	assert_true(miss_res.expected_datapacks.is_read_only(), "expected_datapacks 外层数组必须只读")
+	assert_true(miss_res.expected_datapacks[0].is_read_only(), "expected_datapacks 内层字典必须只读")
+	assert_true(miss_res.expected_datapacks[1].is_read_only(), "expected_datapacks 全部内层字典必须只读")
+	var exp0_keys := miss_res.expected_datapacks[0].keys()
+	exp0_keys.sort()
+	assert_eq(exp0_keys, ["id", "version"], "expected_datapacks 仅允许包含 id 与 version 字段")
+	assert_eq(miss_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(miss_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
+	assert_false(miss_res.expected_datapacks[0].has("content_sha256"), "expected_datapacks 不得暴露内部哈希字段")
+	# 动态属性整体赋值与副本修改均不得改写权威恢复信息，且不产生运行错误日志
+	miss_res.set("expected_datapacks", [{"id": "tampered", "version": "9.9.9"}])
+	var working_copy := miss_res.expected_datapacks.duplicate(true)
+	(working_copy[0] as Dictionary)["version"] = "9.9.9"
+	working_copy.clear()
+	assert_eq(miss_res.expected_datapacks.size(), 2, "外部属性赋值或副本篡改不得影响权威 expected_datapacks")
+	assert_eq(miss_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(miss_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
+	assert_true(SaveOperationResult.success().expected_datapacks.is_read_only(), "成功结果默认空 expected_datapacks 亦须只读")
 	assert_eq(mem.store["slots/packs.json"], original_bytes, "缺包时严禁修改原档")
 
 	# 3. 调换 datapack 顺序阻断（PACK_ORDER_MISMATCH）
@@ -454,6 +473,11 @@ func test_datapack_mismatch_protects_save_and_envelope_rejects_extra_keys() -> v
 	assert_false(order_res.ok)
 	assert_eq(order_res.code, SaveOperationResult.CODE_PACK_ORDER_MISMATCH)
 	assert_true(order_res.order_changed)
+	assert_true(order_res.expected_datapacks.is_read_only(), "改序结果的 expected_datapacks 外层数组必须只读")
+	assert_true(order_res.expected_datapacks[0].is_read_only(), "改序结果的 expected_datapacks 内层字典必须只读")
+	assert_eq(order_res.expected_datapacks.size(), 2)
+	assert_eq(order_res.expected_datapacks[0], {"id": "pack_a", "version": "1.0.0"})
+	assert_eq(order_res.expected_datapacks[1], {"id": "pack_b", "version": "1.0.0"})
 
 	# 4. 注册显式 pack_rule 后允许受控迁移并读档
 	var pack_mig := SaveMigrator.new()

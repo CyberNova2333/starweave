@@ -19,6 +19,7 @@ static func check_datapack_compatibility(
 		current_index[desc.id] = i
 
 	var saved_by_id: Dictionary = {}
+	var expected_datapacks: Array[Dictionary] = []
 	var missing_packs: Array[String] = []
 	var incompatible_packs: Array[Dictionary] = []
 	var surviving_saved_order: Array[String] = []
@@ -28,6 +29,7 @@ static func check_datapack_compatibility(
 		var pid := String(rec["id"])
 		var saved_ver := String(rec["version"])
 		var saved_sha := String(rec["content_sha256"])
+		expected_datapacks.append({"id": pid, "version": saved_ver})
 		if saved_by_id.has(pid):
 			incompatible_packs.append({
 				"id": pid,
@@ -92,4 +94,5 @@ static func check_datapack_compatibility(
 		"added_packs": PackedStringArray(added_packs),
 		"incompatible_packs": incompatible_packs,
 		"order_changed": order_changed,
+		"expected_datapacks": expected_datapacks,
 	}
