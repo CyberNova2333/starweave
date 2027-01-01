@@ -5,11 +5,11 @@
 **项目名称：** `Starweave · 星织`  
 **开发、维护或联合推出主体：** `CyberNova`  
 **上游仓库地址：** `https://github.com/CyberNova2333/starweave`  
-**所对应的仓库版本及发行物：** Starweave 开发仓，含 Step 0 至 Step 3A（L0 存储契约与 L1 领域模型）及 ADR-0001 至 ADR-0005 决策文档。
+**所对应的仓库版本及发行物：** Starweave `0.1.0` 发布准备基线（含 Step 0 至 Step 5、首版发布前批 P1 独立 Rust 混编验证样例、批 P2 候选插件包、批 P3a/P3b 四端导出验证、批 P3c 沙盒离线许可查看与随附材料，以及 ADR-0001 至 ADR-0019 决策文档；中央文档站与外部正式发布待后续独立授权）。
 
-**记录覆盖范围及尚未核实部分：** 根目录许可与元数据、协作和架构文档、仓库治理工具、CI、Godot 插件入口、启动装配、实现选择和测试。当前未引入第三方插件代码、字体、美术或音频资产。未来引入第三方依赖或独立资产时，须在本清单相应分区和 `THIRD_PARTY_NOTICES.md` 登记并通过 `LIC-004` 对账。
+**记录覆盖范围及尚未核实部分：** 根目录许可与元数据、协作和架构文档、仓库治理工具、CI、Godot 插件包（L0–L4）、测试、`samples/sandbox/assets/` 下的 CC0 示例媒体资产与原创沙盒图标、`samples/rust_extensions/` 独立 Rust 混编验证样例，以及 `docs-site/` 独立文档站主题自托管字体、动效脚本与原创图标。核心插件包 `addons/starweave/` 当前未内嵌任何第三方插件代码或第三方资产；`samples/sandbox/assets/` 与 `docs-site/` 中的第三方组件及独立资产均已在本清单第三、四分区和 `THIRD_PARTY_NOTICES.md` 逐项登记，并通过 `LIC-004` 对账；`samples/rust_extensions/` 的 `godot`（`gdext` `=0.5.6`，MPL-2.0）仅作为独立样例构建期依赖经 Cargo 解析，不随仓库内嵌源码或编译产物分发；导出沙盒二进制产物另包含 Godot 4.8 官方运行模板及其第三方组件，具体版权与完整许可正文随导出产物应用内「许可与声明」只读视图及随附 `LICENSES/GODOT_RUNTIME_AND_THIRD_PARTY.txt` 提供。
 
-**清单最后更新日期：** `2026-12-23`
+**清单最后更新日期：** `2026-12-31`
 
 **配套附加条款：** [中文完整文本](./LICENSE-ADDITIONAL_TERMS-zh-CN.md)；[英文参考译文](./LICENSE-ADDITIONAL_TERMS-en.md)；[工程实施指南](./IMPLEMENTATION-GUIDE.zh-en.md)
 
@@ -51,6 +51,8 @@
 | --- | --- | --- | --- | --- | --- |
 | `AUTH-01`；`P-01` | CyberNova（本人，对其原创受版权保护材料享有完整版权与许可权限） | 本仓库由 CyberNova 原创并标明适用 AGPLv3 与本附加条款的全部文档、脚本与后续引擎源码（自 `d098007` 及后续由本人提交并标明适用的版本） | 已明确同意适用 `LICENSE-ADDITIONAL_TERMS-zh-CN.md` **v1.6.7-r4** 全部附加要求（AGPLv3 第 7(b)/(c)/(d) 条） | 已明确授权适用 `LICENSE-ADDITIONAL_TERMS-zh-CN.md` **v1.6.7-r4** 第 9.5—9.6 款有条件的附加许可豁免（仅限于本人享有权利的原创部分，不代第三人授予） | 仓库根目录 `meta.json`（`additionalTermsConsent.CyberNova = true`）及仓库公开发布记录 |
 
+**原创产品指南的单独授权（2026-12-29）**　经维护者 CyberNova 明确授权，`docs/guide/` 中由其享有授权权利的原创指南正文另可按 [CC BY-SA 4.0（署名—相同方式共享 4.0 国际）](LICENSES/CC-BY-SA-4.0.txt) 发布。署名请保留 CyberNova、作品名「Starweave · 星织产品指南」、[原文来源](https://github.com/CyberNova2333/starweave/tree/main/docs/guide)与许可，并标明修改。代码示例、引擎和主题源码、项目标识、字体及其他第三方材料各自沿用原许可。本项不改变上表的授权范围。
+
 ### 1.3 应保留的项目材料声明
 
 | 对应材料或主体编号 | 应保留的具体版权、许可或合理署名内容及依据 | 实际承载文件或界面 | 适用范围与允许的调整方式 |
@@ -70,43 +72,51 @@
 
 本分区登记实际引入、分叉、拣选、快照化、内嵌、打包或作为依赖使用的软件材料，并记录其来源与原有声明。
 
-> **当前状态：** 本仓库尚未引入任何第三方代码组件或第三方 Godot `addons/` 插件。计划于 Step 3 评估并可选接入的纯 GDScript MIT 插件（如 `godot-dialogue-manager`、`phantom-camera`）在入库前必须在本分区逐项完整登记，并标注 `[附加条款：不适用（遵循原上游许可证）]`。
+> **当前状态：** 核心插件包 `addons/starweave/` 未引入任何第三方代码组件或第三方 Godot `addons/` 插件；仅在独立构建的文档站目录 `docs-site/` 中静态内嵌了 MIT 许可的 `Anime.js 4.5.0` ESM 动效脚本（严格不进入插件包或引擎运行期）。另：`samples/rust_extensions/` 独立混编验证样例在构建期经 `Cargo.lock` 依赖 MPL-2.0 许可的 `godot`（`gdext` `=0.5.6`）及其上游传递依赖，本仓库未内嵌其源码或编译产物，详见 `THIRD_PARTY_NOTICES.md` 第三节。
 
 ### 3.1 代码组件与原始作者主清单
 
 | 组件编号及名称 | 类型与实际引入方式 | 仓库位置、发行物位置或调用关系 | 上游来源及所采用版本、提交或归档标识 | 原始作者、版权持有人及相关贡献署名出处 | 实际核实范围与备注 |
 | --- | --- | --- | --- | --- | --- |
-| *（当前暂无已引入的第三方代码组件）* | — | — | — | — | 接入任何第三方代码或 `addons/` 前须在此登记并由 Tier 1 静态检查核验 |
+| `C-01` · Anime.js 4.5.0 | 第三方内嵌脚本（原样静态复制，仅用于 `docs-site/` 文档站动效） | `docs-site/.vitepress/theme/vendor/animejs/anime.esm.min.js`（由 `docs-site/.vitepress/theme/Layout.vue` 按需动态加载；绝不进入 `addons/starweave/`） | `https://github.com/juliangarnier/anime`（v4.5.0） | Julian Garnier（`Copyright (c) 2025 Julian Garnier`，见同目录 `LICENSE.md`） | 已核实仓内随附完整 MIT 许可原文与未修改 ESM 脚本文件；仅限文档站使用 |
 
 ### 3.2 原始许可、本地修改与组合边界
 
 | 组件编号 | 原始部分的有效许可证及完整文本位置 | 本地新增或修改部分及其有效授权 | 构建、链接或交互方式与适用边界 | 原始材料的附加条款状态 |
 | --- | --- | --- | --- | --- |
-| *（当前暂无）* | — | — | — | 入库第三方原始材料一律填写 `[附加条款：不适用（遵循原上游许可证）]` |
+| `C-01` | MIT License（`docs-site/.vitepress/theme/vendor/animejs/LICENSE.md`） | 无本地源码修改（原样静态内嵌） | 仅随 `docs-site/` 静态文档站打包分发，不链接或进入 Godot 引擎插件包；与 `AGPL-3.0-only` 兼容 | `[附加条款：不适用（遵循原上游许可证）]` |
 
 ### 3.3 需保留的许可、NOTICE 与版权声明索引
 
 | 组件编号 | 声明类别及原始出处 | 实际随附或提供位置 | 原许可要求保留的内容和适用范围 | 载体安排说明 |
 | --- | --- | --- | --- | --- |
-| *（当前暂无）* | — | — | — | 随包保留完整原始许可文本文件，不以摘要替代 |
+| `C-01` | MIT 版权声明与完整许可正文 | `docs-site/.vitepress/theme/vendor/animejs/LICENSE.md` | 随源码及静态文档站分发保留原版权声明与 MIT 许可全文 | 同目录完整保留 `LICENSE.md` 并在 `THIRD_PARTY_NOTICES.md` 建立索引 |
 
 ## 四、独立美术、字体与项目标识资产 (Independent Artwork, Fonts & Project Identifier Assets)
 
 登记能够独立识别并依法另行许可的美术图形、Logo、图标、字体、音频及其他相应资产。具体依附加条款第 7.6—7.8 款及第八条判断。
 
-> **当前状态：** 本仓库尚未添加任何美术贴图、Logo、图标、字体或音频资产文件。
+> **当前状态：** 仅在 `samples/sandbox/assets/` 引入了 7 份体积均 `< 50 KiB` 的 Kenney CC0 1.0 开源像素与复古音频示例资产，以及在独立文档站 `docs-site/` 引入自托管 SIL OFL 1.1 字体与原创矢量站点图标；核心插件包 `addons/starweave/` 零第三方资产。
 
 ### 4.1 资产、来源与许可清单
 
 | 资产编号、名称及类别 | 实际文件、来源与所采用版本 | 作者、版权持有人及可核实依据 | 实际有效许可证或具体授权及完整文本位置 | 是否为项目标识、随包方式及替换情况 | 适用范围、修改与尚待核实事项 |
 | --- | --- | --- | --- | --- | --- |
-| *（当前暂无已入库的独立资产）* | — | — | — | — | 新增字体、Logo、沙盒素材前须同步登记 |
+| `A-01` · Kenney 1-Bit Pack 像素图集（美术） | `samples/sandbox/assets/sprites/kenney_1bit_colored_transparent.png`（原名 `colored_transparent_packed.png`，来源 Kenney `1-Bit Pack 1.1` / `kenney.nl`，镜像 `ETdoFresh/kenney.nl`） | Kenney（`www.kenney.nl`），见随包 `License.txt` | Creative Commons Zero（CC0 1.0 Universal），原许可文本见 `samples/sandbox/assets/LICENSES/KENNEY_1BIT_PACK_CC0.txt` | 非项目标识；仅随 `samples/sandbox/` 示例沙盒提供，不进入插件包，可随时替换 | 仅用于沙盒示例像素场景与界面展示；原文件内容未修改；遵循原 CC0 许可，不附加额外限制 |
+| `A-02` · Kenney Music Jingles 8-Bit 音乐（音频） | `samples/sandbox/assets/audio/bgm_village.ogg`（原 `jingles_NES00.ogg`）、`samples/sandbox/assets/audio/bgm_cavern.ogg`（原 `jingles_NES05.ogg`）、`samples/sandbox/assets/audio/bgm_battle.ogg`（原 `jingles_NES13.ogg`）；来源 Kenney `Music Jingles` / `kenney.nl` | Kenney Vleugels（`www.kenney.nl`），见随包 `License.txt` | Creative Commons Zero（CC0 1.0 Universal），原许可文本见 `samples/sandbox/assets/LICENSES/KENNEY_MUSIC_JINGLES_CC0.txt` | 非项目标识；仅随 `samples/sandbox/` 提供，不进入插件包，可随时替换 | 仅用于沙盒村庄/洞穴/战斗音频演示；仅重命名便于语义引用，音频字节未修改；遵循原 CC0 许可 |
+| `A-03` · Kenney Digital Audio 8-Bit 音效（音频） | `samples/sandbox/assets/audio/sfx_confirm.ogg`（原 `pepSound3.ogg`）、`samples/sandbox/assets/audio/sfx_interact.ogg`（原 `highUp.ogg`）、`samples/sandbox/assets/audio/sfx_hit.ogg`（原 `lowDown.ogg`）；来源 Kenney `Digital Audio` / `kenney.nl` | Kenney Vleugels（`www.kenney.nl`），见随包 `License.txt` | Creative Commons Zero（CC0 1.0 Universal），原许可文本见 `samples/sandbox/assets/LICENSES/KENNEY_DIGITAL_AUDIO_CC0.txt` | 非项目标识；仅随 `samples/sandbox/` 提供，不进入插件包，可随时替换 | 仅用于沙盒确认/交互/受击短音效演示；仅重命名，音频字节未修改；遵循原 CC0 许可 |
+| `A-04` · IBM Plex Sans（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-400.woff2`、`docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-500.woff2`、`docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-600.woff2`、`docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-700.woff2`；来源 IBM Plex Sans | IBM Corp.（见同目录 `LICENSE-ibm-plex-sans.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-ibm-plex-sans.txt`） | 非项目标识；仅随 `docs-site/` 构建静态分发，不进入插件包，可自由替换 | 仅用于文档站正文排版；未修改字形；遵循原 SIL OFL 1.1 许可 |
+| `A-05` · JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2`；来源 JetBrains Mono | The JetBrains Mono Project Authors（见同目录 `LICENSE-jetbrains-mono.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt`） | 非项目标识；仅随 `docs-site/` 构建静态分发，不进入插件包，可自由替换 | 仅用于文档站代码块排版；未修改字形；遵循原 SIL OFL 1.1 许可 |
+| `A-06` · Starweave 极简矢量图标（标识） | `docs-site/public/favicon.svg`、`samples/sandbox/assets/icon.svg`（同源复制）；本项目原创矢量图形 | CyberNova | GNU AGPL-3.0-only（`LICENSE`，适用附加条款第五、八条） | 项目文档站与示例沙盒默认图标；不进入插件包，可独立替换或更名 | 仅用于文档站站点图标与示例沙盒应用图标，不进入插件包 |
 
 ### 4.2 字体与其他资产的专门条件记录
 
 | 资产编号 | 实际保留的版权、许可及署名资料 | 保留字体名称或其他专门条件 | 本地修改及其许可要求 | 实际提供或展示方式 |
 | --- | --- | --- | --- | --- |
-| *（当前暂无）* | — | — | — | — |
+| `A-01`～`A-03` | 随 `samples/sandbox/assets/LICENSES/` 保留上游 3 份完整原始 `License.txt` 文本并在 `THIRD_PARTY_NOTICES.md` 建立索引 | 无强制署名或保留名称条件（CC0 1.0）；本仓库仍自愿注明原作者 Kenney | 无实质性修改（仅复制并按用途命名） | 仅在 `samples/sandbox/` 沙盒中使用，与 `addons/starweave/` 物理隔离 |
+| `A-04` | `Copyright 2019 IBM Corp. All rights reserved. IBMPlexSans-Italic[wdth,wght].ttf: Copyright 2019 IBM Corp. All rights reserved.`；全文见 `docs-site/.vitepress/theme/fonts/LICENSE-ibm-plex-sans.txt` | 未声明保留字体名称（无 RFN）；不得单独售卖字体文件本身，衍生字体须续用 SIL OFL 1.1 | 无本地字形修改（原样自托管 WOFF2） | 同目录完整保留 `LICENSE-ibm-plex-sans.txt`，仅用于 `docs-site/` |
+| `A-05` | `Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)`；全文见 `docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt` | 未声明保留字体名称（无 RFN）；不得单独售卖字体文件本身，衍生字体须续用 SIL OFL 1.1 | 无本地字形修改（原样自托管 WOFF2） | 同目录完整保留 `LICENSE-jetbrains-mono.txt`，仅用于 `docs-site/` |
+| `A-06` | 原创 SVG 图形，遵循项目基础许可 `AGPL-3.0-only` 与附加条款第五、八条 | 非注册商标，下游可自由替换或更名 | 本项目原创文件 | 置于 `docs-site/public/favicon.svg` 与 `samples/sandbox/assets/icon.svg`，仅用于文档站与示例沙盒 |
 
 ### 4.3 项目标识与既有许可边界
 
