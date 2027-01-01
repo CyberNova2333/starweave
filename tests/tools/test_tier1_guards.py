@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -2068,6 +2069,26 @@ const _PAREN_CLS = preload(_PAREN_P)
             ):
                 self.assertEqual([f for f in findings if f.path == clean_path], [], findings)
             self.assertEqual(arch1_paths, set(negative_cases.keys()), findings)
+
+    def test_supported_third_party_global_class_names_not_shadowed_by_first_party_addon(self) -> None:
+        # 防止第一方插件脚本再次遮蔽 ADR-0006 明确支持的第三方插件全局类名
+        reserved_supported_plugin_classes = {
+            "DialogueResource",
+            "DialogueManager",
+            "PhantomCameraHost",
+            "PhantomCamera2D",
+            "PhantomCamera3D",
+            "PhantomCameraManager",
+        }
+        addon_root = Path(__file__).resolve().parents[2] / "addons" / "starweave"
+        class_decl_re = re.compile(r"^\s*class_name\s+([A-Za-z_][A-Za-z0-9_]*)\b", re.MULTILINE)
+        collisions: list[str] = []
+        for gd_file in sorted(addon_root.rglob("*.gd")):
+            text = gd_file.read_text(encoding="utf-8")
+            for match in class_decl_re.finditer(text):
+                if match.group(1) in reserved_supported_plugin_classes:
+                    collisions.append(f"{gd_file.relative_to(addon_root.parent.parent)}: {match.group(1)}")
+        self.assertEqual(collisions, [], f"第一方脚本不得遮蔽已支持第三方插件的全局类名：{collisions}")
 
 
 class TestAntipatternRules(unittest.TestCase):
