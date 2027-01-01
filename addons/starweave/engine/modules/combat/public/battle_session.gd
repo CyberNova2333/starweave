@@ -148,6 +148,24 @@ func get_inventory_snapshot() -> Dictionary:
 	return LocationRecord.deep_clone_json_value(_inventory)
 
 
+## 只读查询当前战斗是否允许逃跑（纯只读、零副作用）。
+func is_flee_allowed() -> bool:
+	return _active and _request != null and _request.allow_flee
+
+
+## 只读查询本场战斗背包中剩余数量 > 0 且配置了有效战斗效果的物品 ID（稳定字典序）。
+func get_usable_item_ids() -> PackedStringArray:
+	if not _active or _request == null:
+		return PackedStringArray()
+	var keys: Array[String] = []
+	for k in _inventory:
+		var ks := String(k)
+		if int(_inventory[k]) > 0 and _request.item_effects.has(ks):
+			keys.append(ks)
+	keys.sort()
+	return PackedStringArray(keys)
+
+
 func build_result() -> BattleResult:
 	var enc_id := _request.encounter_id if _request != null else ""
 	var res := BattleResult.create(enc_id, _outcome, _mode_id)

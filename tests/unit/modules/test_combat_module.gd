@@ -1518,3 +1518,181 @@ func test_issue4_default_defeated_skips_world_commit_while_custom_defeat_commits
 	r_custom.free()
 	ext_host.free()
 	await tree.process_frame
+
+
+func test_adr0013_presentation_readonly_queries_and_duel_cursor_navigation() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var bullet_mode := BulletTurnBattleSession.new()
+	var duel_mode := MinimalDuelBattleSession.new()
+	var mode_set := ImplementationSet.new(bullet_mode)
+	assert_error_code(mode_set.add(&"duel", duel_mode), OK)
+	assert_error_code(_host.start([mode_set]), OK)
+	assert_error_code(
+		_runner.configure(_battle_container, _world, _input, _focus, _lifecycle, _catalog, _audio),
+		OK
+	)
+	assert_error_code(_runner.bind_battle_mode_set(mode_set), OK)
+
+	# 1. BulletTurnBattleSession 只读查询：is_flee_allowed / get_usable_item_ids / get_submenu_options / get_active_bullet_positions
+	var req := BattleRequest.create(
+		"enc:query_test",
+		[_make_slime_enemy("slime_a", 15, 2), _make_slime_enemy("slime_b", 12, 3)],
+		&""
+	)
+	req.allow_flee = false
+	req.item_effects = {
+		"item:candy": {"heal_hp": 5},
+		"item:alpha": {"heal_hp": 3},
+		"item:zero_stock": {"heal_hp": 9},
+	}
+	assert_error_code(_world.add_item("item:alpha", 2), OK)
+	assert_error_code(_world.add_item("item:key_nonbattle", 1), OK)
+	assert_error_code(_runner.start_battle(req), OK)
+	var b_sess := _runner.get_active_session() as BulletTurnBattleSession
+	assert_false(b_sess.is_flee_allowed(), "allow_flee=false 时 is_flee_allowed() 须返回 false")
+	var usable := b_sess.get_usable_item_ids()
+	assert_eq(usable, PackedStringArray(["item:alpha", "item:candy"]), "可用物品须过滤 0 库存与无战斗效果物品并按字典序返回")
+
+	# FIGHT 子菜单选项与存活敌人一致，且修改返回字典不影响内部状态
+	var fight_opts := b_sess.get_submenu_options()
+	assert_eq(fight_opts.size(), 2, "FIGHT 子菜单应列出 2 名存活敌人")
+	assert_eq(String(fight_opts[0]["id"]), "slime_a")
+	assert_eq(int(fight_opts[1]["target_index"]), 1)
+	fight_opts[0]["hp"] = 9999
+	assert_eq(int(b_sess.get_enemies_snapshot()[0]["hp"]), 15, "修改 get_submenu_options 返回值不得污染内部敌人状态")
+
+	# 切到 ITEM 与 MERCY（allow_flee=false 时 MERCY 仅含 spare）
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(b_sess.get_selected_command(), BulletTurnBattleSession.Command.ITEM)
+	var item_opts := b_sess.get_submenu_options()
+	assert_eq(item_opts.size(), 2)
+	assert_eq(String(item_opts[0]["id"]), "item:alpha")
+	assert_eq(int(item_opts[0]["count"]), 2)
+	assert_eq(String(item_opts[1]["id"]), "item:candy")
+
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(b_sess.get_selected_command(), BulletTurnBattleSession.Command.MERCY)
+	var mercy_opts := b_sess.get_submenu_options()
+	assert_eq(mercy_opts.size(), 1, "allow_flee=false 时 MERCY 仅提供 spare")
+	assert_eq(String(mercy_opts[0]["id"]), "spare")
+
+	# 切回 FIGHT 并进入弹幕阶段验证 get_active_bullet_positions() 与只读隔离
+	assert_eq(b_sess.get_active_bullet_positions().size(), 0, "非弹幕阶段活动弹幕坐标数组应为空")
+	assert_error_code(b_sess.submit_player_action(BulletTurnBattleSession.Command.ACT, 0, "compliment"), OK)
+	assert_error_code(b_sess.advance_dialogue(), OK)
+	assert_error_code(b_sess.advance_dialogue(), OK)
+	assert_eq(b_sess.get_phase(), BulletTurnBattleSession.Phase.BULLET_PHASE)
+	var before_cnt := b_sess.get_active_bullet_positions().size()
+	assert_error_code(b_sess.spawn_custom_bullet(Vector2(12.0, -18.0), Vector2(0.0, 20.0), 2), OK)
+	var pos_list := b_sess.get_active_bullet_positions()
+	assert_eq(pos_list.size(), before_cnt + 1, "注入弹幕后坐标数量应同步增加")
+	assert_true(pos_list[pos_list.size() - 1].is_equal_approx(Vector2(12.0, -18.0)), "应返回精确的局部弹幕坐标")
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_eq(b_sess.get_submenu_options().size(), 0, "停止战斗后子菜单选项应为空")
+	assert_eq(b_sess.get_usable_item_ids().size(), 0, "停止战斗后 get_usable_item_ids 应返回空数组")
+
+	# 2. MinimalDuelBattleSession 内置光标导航（数字键 + 虚拟摇杆滞回 + 去重 + 100% 兼容初始确认即攻击）
+	var duel_req := BattleRequest.create("enc:duel_nav", [_make_slime_enemy("warden", 30, 4, 1)], &"duel")
+	duel_req.allow_flee = true
+	duel_req.item_effects = {"item:candy": {"heal_hp": 6}}
+	assert_error_code(_runner.start_battle(duel_req), OK)
+	var d_sess := _runner.get_active_session() as MinimalDuelBattleSession
+	assert_true(d_sess.is_flee_allowed(), "allow_flee=true 时对决会话 is_flee_allowed() 须为 true")
+	assert_eq(d_sess.get_selected_action_index(), 0, "初始光标必须默认指向 0（strike）以 100% 兼容既有契约")
+	var d_acts := d_sess.get_duel_actions()
+	assert_eq(d_acts.size(), 5, "存在 1 种可用物品且允许逃跑时应列出 strike/guard/item/spare/flee 共 5 项")
+	assert_eq(d_acts[0]["action_id"], &"strike")
+	assert_eq(d_acts[1]["action_id"], &"guard")
+	assert_eq(d_acts[2]["action_id"], &"item")
+	assert_eq(d_acts[3]["action_id"], &"spare")
+	assert_eq(d_acts[4]["action_id"], &"flee")
+
+	# 键盘右移一次（数字键同时更新 move_vector，必须只移动 1 格而非 2 格！）-> 选中 guard -> 确认执行 guard（仅消耗 1 回合）
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, true)
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_RIGHT, false)
+	assert_eq(d_sess.get_selected_action_index(), 1, "单次右键不得因数字键与方向向量双重触发跳过 guard")
+	var hp_before_guard := d_sess.get_party_snapshot()[0].hp
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_last_action_log(), "guard", "选中 guard 按确认应只执行 guard 而非默认 strike")
+	assert_eq(d_sess.get_turns_elapsed(), 1, "单次确认键最多消耗 1 个回合")
+	assert_eq(int(d_sess.get_enemies_snapshot()[0]["hp"]), 30, "执行 guard 不得附带默认 strike 伤害")
+	assert_true(bool(d_sess.get_enemies_snapshot()[0]["can_spare"]), "guard 应推进饶恕进度至可饶恕")
+	assert_true(d_sess.get_party_snapshot()[0].hp < hp_before_guard, "敌人反击应正常扣血")
+
+	# 虚拟摇杆向右推到 0.9 持续多帧仅步进 1 格至 item -> 回中 -> 按确认使用 item:candy 回血
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	for _i in range(6):
+		_runner.step_physics(0.016)
+	assert_eq(d_sess.get_selected_action_index(), 2, "虚拟摇杆长推仅应步进 1 格至 item")
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_last_action_log(), "item:item:candy", "对决菜单选中 item 按确认应使用对应药草")
+	assert_eq(d_sess.get_turns_elapsed(), 2, "使用物品仅消耗 1 回合")
+
+	# 摇杆推右至 spare 并按确认饶恕结束对决并自动统一结算
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	assert_eq(d_sess.get_selected_action_index(), 3, "应选中 spare")
+	assert_true(bool(d_sess.get_duel_actions()[3]["any_can_spare"]), "spare 项应反映当前可饶恕状态")
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_false(_runner.is_battle_active(), "确认饶恕后 BattleRunner 应自动完成单次统一结算并结束战斗")
+	assert_eq(_world.get_item_count("item:candy"), 2, "结算后应同步扣除消耗的 1 个糖果")
+	assert_eq(_world.get_item_count("currency:gold"), 23, "饶恕胜利应结算金币奖励")
+
+	# 再次验证：开战后直接按 CANCEL 仍直接逃跑；当焦点被上层菜单占用时虚拟摇杆与确认均不生效
+	var duel_req2 := BattleRequest.create("enc:duel_cancel", [_make_slime_enemy("warden2", 30, 4, 1)], &"duel")
+	duel_req2.allow_flee = true
+	assert_error_code(_runner.start_battle(duel_req2), OK)
+	var menu_owner := Node.new()
+	_stage.add_child(menu_owner)
+	var menu_tok := _focus.push_context(&"menu", menu_owner)
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, true)
+	_input.set_action_pressed(InputActionService.ACTION_CONFIRM, false)
+	assert_eq(d_sess.get_selected_action_index(), 0, "上层菜单占用焦点时虚拟摇杆不得改变对决光标")
+	assert_eq(d_sess.get_turns_elapsed(), 0, "上层菜单占用焦点时不得提交对决回合")
+	assert_error_code(_focus.pop_token(menu_tok), OK)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_false(_runner.is_battle_active(), "allow_flee=true 时按 CANCEL 应直接逃跑并结束战斗")
+
+	# 3. 对决边界：allow_flee=false 按 CANCEL 不逃跑、用完最后一件道具光标安全收缩、halt_input 清除摇杆锁存
+	var duel_req3 := BattleRequest.create("enc:duel_edge", [_make_slime_enemy("warden3", 30, 4, 1)], &"duel")
+	duel_req3.allow_flee = false
+	duel_req3.item_effects = {"item:one_shot": {"heal_hp": 4}}
+	assert_error_code(_world.add_item("item:one_shot", 1), OK)
+	assert_error_code(_runner.start_battle(duel_req3), OK)
+	var d_edge := _runner.get_active_session() as MinimalDuelBattleSession
+	assert_false(d_edge.is_flee_allowed())
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, true)
+	_input.set_action_pressed(InputActionService.ACTION_CANCEL, false)
+	assert_true(_runner.is_battle_active(), "allow_flee=false 时按 CANCEL 不得逃跑")
+	# 初始 4 项 [strike, guard, item, spare]：先移到末尾 spare(3)，再通过代码消耗最后 1 个物品，光标须安全收缩到新末尾(2)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_LEFT, true)
+	_input.set_action_pressed(InputActionService.ACTION_MOVE_LEFT, false)
+	assert_eq(d_edge.get_selected_action_index(), 3, "左移回绕应停在末尾 spare(3)")
+	assert_error_code(d_edge.submit_duel_action(&"item", 0, "item:one_shot"), OK)
+	assert_eq(d_edge.get_duel_actions().size(), 3, "用完最后一件可用道具后动作列表应收敛为 3 项")
+	assert_eq(d_edge.get_selected_action_index(), 2, "动作列表缩短后末尾光标必须安全收缩至 2")
+	# 摇杆推右触发一次步进后调用 halt_input()，再次推右应能立即步进（证明锁存已清零）
+	_input.set_virtual_move_vector(Vector2(0.9, 0.0))
+	_runner.step_physics(0.016)
+	assert_eq(d_edge.get_selected_action_index(), 0)
+	d_edge.halt_input()
+	_runner.step_physics(0.016)
+	assert_eq(d_edge.get_selected_action_index(), 1, "halt_input 清空摇杆锁存后应可再次步进")
+	_input.set_virtual_move_vector(Vector2.ZERO)
+	assert_error_code(_runner.cancel_battle(), OK)
+	assert_eq(d_edge.get_usable_item_ids().size(), 0)
+	await tree.process_frame
