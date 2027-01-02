@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -49,6 +48,20 @@ class TestReworkGuard(unittest.TestCase):
                 self.assertIn(OTHER, text)
                 self.assertIn("暂停", text)
         self.assertIn("无新增", self.invoke("review", self.invoke("start"), SOURCE))
+
+    def test_manual_verify_thresholds_without_project_configs(self):
+        key = self.invoke("start")
+        expected_by_round = {3: "一级", 5: "二级", 7: "三级"}
+        for n in range(1, 9):
+            text = self.invoke("verify", key, SOURCE)
+            self.assertIn(expected_by_round.get(n, "无新增"), text)
+            if n == 7:
+                self.assertIn("暂停", text)
+        review_key = self.invoke("start")
+        self.assertIn("无新增", self.invoke("review", review_key, SOURCE))
+        with guard.session("manual", review_key) as state:
+            self.assertEqual(state["files"][SOURCE]["checks"], 1)
+            self.assertEqual(state["files"][SOURCE]["reviews"], 1)
 
     def test_only_consecutive_corrections_count(self):
         state = {}
@@ -97,12 +110,6 @@ class TestReworkGuard(unittest.TestCase):
             self.assertEqual(guard.handle("codex", dict(event, **changes)), {})
 
     def test_antigravity_turn_compaction_error_and_delivery(self):
-        config = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))["rework-guard"]
-        self.assertRegex("invoke_subagent", config["PostToolUse"][0]["matcher"])
-        for entry in (config["PostToolUse"][0]["hooks"][0], config["PreInvocation"][0]):
-            command = shlex.split(entry["command"])
-            self.assertEqual((ROOT / ".agents" / command[-3]).resolve(), ROOT / "tools/rework_guard.py")
-            self.assertEqual(command[-2:], ["hook", "antigravity"])
         path = self.temp / "transcript.jsonl"
         # 实际客户端传完整日志路径。完整日志不含可用记录，确保钩子只读精简日志。
         full = self.temp / "transcript_full.jsonl"
@@ -149,7 +156,11 @@ class TestReworkGuard(unittest.TestCase):
                                          toolCall=dict(name="edit_file", args=dict(Path=SOURCE))))
         self.assertFalse(receive())
         send("edit_file", Path=SOURCE)
-        self.assertTrue(receive())
+        delivered = json.loads(
+            self.invoke("hook", "antigravity", stdin=json.dumps(dict(common, hookEventName="PreInvocation")))
+        )
+        self.assertIn("一级", delivered["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertFalse(receive())
 
     def test_parallel_hooks_and_private_content(self):
         event = dict(session_id="session-private", prompt_id="prompt-private", hook_event_name="PostToolUse",
@@ -161,22 +172,16 @@ class TestReworkGuard(unittest.TestCase):
             self.assertEqual(state["files"][SOURCE]["writes"], 8)
         self.assertNotIn(b"-private", (self.temp / "agent-rework" / "counts.sqlite3").read_bytes())
 
-    def test_project_configs_and_native_feedback(self):
+    def test_native_client_protocols_and_feedback(self):
         cases = [
-            ("claude", ".claude/settings.json", "PostToolUse", "Edit", dict(file_path=SOURCE)),
-            ("codex", ".codex/hooks.json", "PostToolUse", "apply_patch", dict(command="*** Add File: " + SOURCE)),
-            ("gemini", ".gemini/settings.json", "AfterTool", "replace", dict(file_path=SOURCE)),
-            ("cursor", ".cursor/hooks.json", "postToolUse", "Write", dict(path=SOURCE)),
-            ("copilot", ".github/hooks/rework.json", "postToolUse", "edit", dict(path=SOURCE)),
+            ("claude", "PostToolUse", "Edit", dict(file_path=SOURCE)),
+            ("codex", "PostToolUse", "apply_patch", dict(command="*** Add File: " + SOURCE)),
+            ("gemini", "AfterTool", "replace", dict(file_path=SOURCE)),
+            ("cursor", "postToolUse", "Write", dict(path=SOURCE)),
+            ("copilot", "postToolUse", "edit", dict(path=SOURCE)),
         ]
-        for client, config, event, tool, args in cases:
+        for client, event, tool, args in cases:
             with self.subTest(client=client):
-                group = json.loads((ROOT / config).read_text(encoding="utf-8"))["hooks"][event][0]
-                self.assertRegex(tool, group["matcher"])
-                handler = group.get("hooks", [group])[0]
-                command = shlex.split(handler.get("command") or handler["bash"])
-                self.assertTrue(command[-3].endswith("tools/rework_guard.py"))
-                self.assertEqual(command[-2:], ["hook", client])
                 data = dict(session_id="s", hook_event_name=event, tool_name=tool, tool_input=args)
                 if client == "codex":
                     data["turn_id"] = "turn"
