@@ -14,21 +14,21 @@
 </p>
 
 <p align="center">
-  <a href="https://starweave.cbnv.me/">在线试玩</a> · <a href="https://docs.cbnv.me/starweave/">产品文档站</a> · <a href="docs/guide/index.md">使用者指南</a> · <a href="docs/architecture/ARCHITECTURE.md">五层架构规范</a> · <a href="docs/architecture/ROADMAP.md">开发路线图</a> · <a href="#快速开始">快速开始</a>
+  <a href="https://github.com/CyberNova2333/starweave/releases/tag/v0.1.0">下载 v0.1.0</a> · <a href="https://starweave.cbnv.me/">在线试玩</a> · <a href="https://docs.cbnv.me/starweave/">产品文档站</a> · <a href="docs/guide/index.md">使用者指南</a> · <a href="docs/architecture/ARCHITECTURE.md">五层架构规范</a> · <a href="docs/architecture/ROADMAP.md">开发路线图</a> · <a href="#快速开始">快速开始</a>
 </p>
 
 Starweave · 星织是面向 **Godot 4.8 Standard** 的模块化 RPG 引擎底座，以标准 Godot 插件包 `addons/starweave/` 交付。第一种目标玩法是 Undertale / UTY 风格的 2D 像素探索与弹幕回合战斗。角色、物品、剧情与存档独立于地图的表现方式，为以后接入其他 2D 或 3D 玩法留出空间。
 
-**开发状态**　Step 0 至 Step 5（默认装配入口、第一方创作套件、中性可玩沙盒、可选默认 UI、玩家内容包全链路与原生工作台、双语独立文档站）及首版发布前 **批 P1 至批 P3**（双 Rust 扩展点混编与纯脚本回退、`0.1.0` 候选插件包、四端原生导出与完整玩法闭环、批 P3c 正式身份与离线许可视图、Android 官方模板运行时声明、三端桌面冒烟、正式 APK 签名、ARM64 物理真机实测与人工签收）均已**正式验收通过**。「双方织星」采用[折叠织带](brand/README.md)设计，README、文档站与网页试玩共用同一母版。网页试玩已在 [在线试玩首页](https://starweave.cbnv.me/) 公开上线（[直接进入游戏](https://starweave.cbnv.me/game/)），并通过公网文件哈希与桌面/触控浏览器验收；双语产品文档已接入[中央文档站](https://docs.cbnv.me/starweave/)。当前处于 **阶段 C 外部正式发布的授权节点**：正式 `v0.1.0` 附注标签、GitHub Release 公开与产物上传、远端 `v0.1.0` 指南链接核验及 GitHub Secrets/Actions 正式签名 CI 仍须维护者另行明确授权；Linux 实体手柄、macOS 实体音频与 Apple Silicon 保留为公开已知硬件待验边界。
+**当前版本**　首版 **[`v0.1.0`](https://github.com/CyberNova2333/starweave/releases/tag/v0.1.0)** 已正式公开发布并通过验收，提供核心 Godot 4.8 插件包（`starweave-addon-0.1.0.zip`）与四端中性可玩示例沙盒（Linux、Windows、macOS、Android）。「双方织星」[品牌标识](brand/README.md)、[在线网页试玩](https://starweave.cbnv.me/)（[直接进入游戏](https://starweave.cbnv.me/game/)）与[中央文档站](https://docs.cbnv.me/starweave/)均已正式交付上线；下一版本待维护者另行启动，正式签名 CI 尚未授权启用。Linux 实体手柄、macOS 实体音频与 Apple Silicon 保留为已知硬件待验边界。
 
 ## 游戏团队怎样使用它
 
 - **游戏自己掌握流程。** 让主场景常驻，挂上引擎入口即可使用默认服务。切换房间时保留剧情进度、背包和音乐。内置模块直接调用启动时拿到的接口，通过 Godot 信号通知其他模块。
 - **按需替换玩法。** 游戏可以只换伤害公式，也可以让村庄和洞穴使用不同探索方式、让两场遭遇使用不同战斗规则。玩法在启动时登记，进入地图或遭遇时选择。
-- **电脑和手机共用玩法。** 引擎提供可替换的默认虚拟控件。发布前要在桌面端和至少一种移动端实测探索、战斗、存读档和后台恢复。
+- **电脑和手机共用玩法。** 引擎提供可替换的默认虚拟控件，已在桌面端与物理 ARM64 Android 设备完成探索、战斗、存读档和后台恢复实测。
 - **用 Godot 制作内容。** 团队直接使用场景、资源和脚本。玩家可以在作者开放的范围内制作房间和任务，导出为数据包和资源包，下次启动时加载。玩家代码扩展留到后续版本。
 
-普通创作和试玩使用 GDScript 默认实现，无须 Rust 或 .NET；首版发布前双扩展点 Rust / GDExtension 独立混编验证（[独立样例](samples/rust_extensions/README.md)）已完成验收。使用者指南位于 [`docs/guide/`](docs/guide/index.md)，由独立文档站工程 [`docs-site/`](docs-site/README.md) 通过 VitePress 构建发布。
+普通创作和试玩使用 GDScript 默认实现，无须 Rust 或 .NET；双扩展点 Rust / GDExtension 独立混编验证（[独立样例](samples/rust_extensions/README.md)）已通过验收。使用者指南位于 [`docs/guide/`](docs/guide/index.md)，由独立文档站工程 [`docs-site/`](docs-site/README.md) 通过 VitePress 构建发布。
 
 ## 快速开始
 

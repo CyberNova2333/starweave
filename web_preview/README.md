@@ -29,7 +29,7 @@ python3 tools/build_web_preview.py --out-dir dist/web-preview
 
 - 默认输出在根目录 `/dist/web-preview/`（已被 `.gitignore` 与 `SEC-004` 隔离），不写入或覆盖任何候选插件包和冻结原生发行文件。
 - 构建器在系统临时目录调用 `build_release_package(..., allow_prerelease=True)` 生成临时插件包，再复制 `samples/sandbox/`；不会修改 `addons/`、`samples/`、`project.godot` 或 `/dist/` 其他文件。临时包包含当前最新的根级注入台账，仅供网页预览使用，不是也不替换 `0.1.0` 正式冻结候选包。
-- 沙盒内置离线许可页的「项目与源码」分页沿用原有硬编码 `v0.1.0` 标签说明文案；由于阶段 C 标签尚未创建，实际网页构建来源以预览站 `sources/` 子页与 `licenses/README.txt` 记录的完整提交哈希和源码归档链接为准（玩家首页 `index.html` 不显示这些信息）。
+- 沙盒内置离线许可页的「项目与源码」分页沿用原生发行说明中的 `v0.1.0` 标签文案；网页试玩随 `main` 分支独立构建，实际网页构建来源仍以预览站 `sources/` 子页与 `licenses/README.txt` 记录的完整提交哈希和源码归档链接为准（玩家首页 `index.html` 不显示这些信息）。
 - 本地未提交改动会被记录在 `preview-release.json` 的 `source_dirty: true` 与 `sources/` 子页状态标签中，不冒充干净提交构建。CI 传 `--require-clean-source` 强制工作区干净。
 - 外壳文档按钮默认指向中央文档站 `https://docs.cbnv.me/starweave/`（中央站上线并验证后已切换为默认地址），可用 `--docs-url <HTTPS URL>` 指定；拒绝非 HTTPS、带凭据、查询串或片段的地址。
 - 构建期间会完成：ETC2/ASTC 配置、单线程无扩展 Web 预设、Godot `FontFile.has_char()` 全字符覆盖检查、PCK 编辑器/原生扩展隔离和离线许可检查、字体 OFL 哈希与来源核对、全文件 SHA-256 清单。

@@ -48,7 +48,7 @@ pnpm --dir docs-site run docs:preview --base /starweave/
 2. **固定中央工作流 SHA**：本仓 `docs-pages.yml` 调用 `build-snapshot.yml@15a938ff53ff93c24fa3370d059dd94966388318`。该版本保留品牌换版记录，并将本次功能历史整理后的切换限定在已发布来源与完整等价主线之间，详见 ADR-0021。首次接入时，在品牌改写前的单独提交 `9ee2ef6b3162be2f0fe930264fa40d3d61dd9432` 更新固定 SHA 且保留旧变量门槛普通推送（该 push 的 run `53113773972` 中 `verify` 通过、`snapshot` 跳过，确认无误发）。
 3. **真实远端只构建预检（已通过）**：在 `main` 手动触发并传 `skip_deploy: true`，run `53113850050` 已完成全部成功（`verify` 与快照 `build` 为 success，`publish` 与 `notify` 跳过，未上传快照、未创建 Release）。
 4. **自动快照与专用 App 通知**：预检通过后，`snapshot` 条件改为 `needs.verify.result == 'success' && github.ref == 'refs/heads/main'`。符合 `push.paths` 的 `main` 推送或手动 `skip_deploy=false` 会自动构建并发布来源快照；手动 `skip_deploy=true` 仅预检。Secrets 仅传 `DOCS_DISPATCH_APP_CLIENT_ID` 与 `DOCS_DISPATCH_APP_PRIVATE_KEY`（专用 GitHub App，仅安装于中央仓、仅 `Actions: write`；两者均已在维护者本机终端写入本仓 Secrets，Agent 只用 `gh secret list` 只读确认名称存在），不再传 `DOCS_DISPATCH_TOKEN`。
-5. **快照与正式 Release 区分**：发布步骤用本仓自己的 `GITHUB_TOKEN` 在本仓创建/更新预发布 Release `docs-snapshots`，上传内容寻址 ZIP 并维护机器指针；**它不是 `v0.1.0` 正式标签或正式 `0.1.0` GitHub Release**。正式 `v0.1.0` 打标与 Release 公开仍需维护者另行明确授权。
+5. **快照与正式 Release 区分**：发布步骤用本仓自己的 `GITHUB_TOKEN` 在本仓创建/更新预发布 Release `docs-snapshots`，上传内容寻址 ZIP 并维护机器指针；**它不是正式版本标签或正式 GitHub Release**（正式发行版如已发布的 `v0.1.0` 单独通过签名附注标签与正式 Release 分发，两者互不混用）。
 6. **通知恢复入口与验收**：正常情况下 `notify` 用 App 短期令牌触发中央 `deploy-pages.yml` 并等待线上回执；若通知未接通或超时，可按中央 README 官方恢复入口对中央 `deploy-pages.yml` 执行 `workflow_dispatch`（`source=starweave`、`source_commit=<40位SHA>`）恢复，或在修好 Secrets 后重跑失败的通知 Job（无需重建快照）。最终上线以线上 `https://docs.cbnv.me/starweave/` 与 `/en/` 可访问、双语切换与链接实测及线上回执为准（实际 run 与线上结果见交付记录）。
 
 ## 许可与隔离

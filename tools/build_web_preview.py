@@ -507,7 +507,7 @@ def _build_license_files(
         "复现入口：仓库 tools/build_web_preview.py 与 web_preview/README.md。\n"
         "字体来源、子集生成与完整 OFL：licenses/OFL.txt，以及源码仓库 web_preview/fonts/README.md。\n"
         "Godot 运行时许可：licenses/GODOT_ENGINE_MIT_LICENSE.txt；当前 Web 运行时内嵌第三方组件的完整版权和许可证正文可在游戏内「许可与声明 → Godot与第三方」离线查看。\n"
-        "提示：沙盒内置许可页的分段 0 沿用原生发行说明中的 v0.1.0 标签文案；阶段 C 标签尚未创建，本网页实际源码以本文件上方提交哈希与归档链接为准。\n"
+        "提示：沙盒内置许可页的分段 0 沿用原生发行说明中的 v0.1.0 标签文案；网页试玩随主分支独立构建，本网页实际源码以本文件上方提交哈希与归档链接为准。\n"
         "沙盒原生正式版与网页预览边界见仓库 ADR-0019、ADR-0020。\n"
     )
     _write_text(licenses / "README.txt", readme)

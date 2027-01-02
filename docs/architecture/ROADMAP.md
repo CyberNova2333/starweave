@@ -1,26 +1,26 @@
 # Starweave · 星织开发路线
 
-2027-01-01 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
+2027-01-02 · 按层推进，每次只做一个经确认的小步。状态使用 `待讨论`、`待确认`、`进行中`、`已验收`、`已调整`。同时最多一项进行中。
 
-## 当前唯一小步 · 品牌标识与网页预览流水线（首次公网验证已完成，折叠织带版待签收）
+## 当前状态 · 首版 `v0.1.0` 已正式公开发布与验收（下一版本待维护者启动）
 
-Step 0 至 Step 5 与首版发布前 **批 P1、批 P2、批 P3a、批 P3b、批 P3c（批 P3 整体及 P1–P3 全部仓库内工程工作）均已正式验收通过**（锁定决定见 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) §6）。维护者于 2027-01-01 确认 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)，随后追加确认 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md)（中央站参考兄弟项目机制接入、提交正文规范与历史正文重写）。本轮已交付「双方织星」透明母版（B 方案「折叠织带」）及 README、文档站与网页试玩的同源图标。`https://starweave.cbnv.me/` 网页试玩（共享文档站主题外壳、玩家精简首页、独立 `sources/` 源码许可子页、`game/` 单线程 Web 沙盒）；按兄弟项目机制接入 `https://docs.cbnv.me/starweave/` 中央文档站自动快照与专用 App 通知回执；51 条不合规历史正文按授权重写（树不变、双端 `--force-with-lease` 同步）并改用分段正文。上文的推送和公网验证记录对应当时的部署。折叠织带版改写了品牌提交及后续快照，线上版本以对应部署回执为准。本小步停在 **`待确认`**，交由维护者签收后再恢复阶段 C 正式外部发布步骤。
+Step 0 至 Step 5、首版发布前 **批 P1 至批 P3**、**品牌标识与网页预览**、**中央文档站接入**以及**阶段 C 正式外部发布**均已通过维护者正式验收。**首版 `0.1.0` 的研发、交付与公开发行工作正式完成。** 下一版本规划（含 `0.2.0` 与远期代码扩展/Plugin/Mod）尚未启动，等待维护者另行明确指示。
 
-### 验收条件与不变边界
+### 已签收的 `v0.1.0` 正式发行身份
 
-- **品牌落位**：`brand/` 保存透明 SVG/PNG 母版、色彩与生成来源说明及 `.gdignore`；中英 README 顶部、文档站导航 Logo、首页 Hero、favicon 与 touch 图标使用同源派生；`A-06` 保留为原沙盒图标，新标识与字体分别按许可登记。
-- **原生零漂移与标签基线**：`addons/`、`plugin.cfg`、原生 `project.godot`、`samples/sandbox/` 和 `tools/export_sandbox_release.py` 不改；冻结候选 ZIP 与冻结发行摘要不变，三套原生构建输入对照保持桌面 `258/260`、Android Release 与 `orient6` 各 `259/260`。因根级 `ASSETS_LICENSES.md` 与 `THIRD_PARTY_NOTICES.md` 会被打包注入，台账合规更新后 main 对旧 ZIP 的 `--verify-source` 仅这 2 个注入项不同（`212/214` 相同，`addons/` 207 个源码文件零差异）；`v0.1.0` 标签若沿用冻结 ZIP 必须选在已验证 `214/214` 的台账未变提交（功能历史整理后 `b53d79ac46b55125106fa846d404ceab5358e47e` 已实测通过，其 tree 与旧 `c9996113d2` 完全相同），标签本身仍待另行授权。
-- **真实 Web 可玩**：单线程、无 GDExtension 的 Web 导出在 `game/` 输出；隔离工程开启 ETC2/ASTC 并使用已登记的 OFL CJK 子集解决 Web 中文方框。桌面键盘完成开始、移动、存档、跨重载持久化、读档（回存位置与备份证据）和许可视图翻页检查；触控上下文以真实 `touchscreen.tap` 完成落地页进入、开始游戏与虚拟 `C` 键打开菜单，两者均为零页面与 console error。
-- **安全与权限**：网页预览工作流只手动触发，默认不部署；`GOV-005` 只放行指定 `deploy` Job 的 `contents: read`、`pages: write`、`id-token: write`，工具测试覆盖反例。预览 Pages 自定义域名、证书、HTTPS 与首次公网部署已完成；中央文档站按 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md) 采用与兄弟项目一致的来源快照自动发布机制（替代 `DOCS_SNAPSHOT_ENABLED` 变量门槛与首版 Release 后再接入的顺序）。
-- **交付口径**：完成全部本地与线上验证并经独立只读复审后，路线图状态置为 `待确认` 等待维护者签收，不由实现方自行标为 `已验收`。`v0.1.0` 标签、GitHub Release 正式公开、正式签名 CI 与 `0.2.0` 施工仍需另行授权；中央文档站按 ADR-0021 接入。
+- **正式版本与公开入口**：[`v0.1.0`](https://github.com/CyberNova2333/starweave/releases/tag/v0.1.0)（GitHub Release ID `507321459`，`draft = false`，`prerelease = false`，`Latest` 指向 `v0.1.0`，正式发布时间 `2027-01-02 15:00:02 UTC+8` / `2027-01-02T07:00:02Z`）。
+- **双端签名附注标签与源码基线**：GitHub 与 CNB 双端 `refs/tags/v0.1.0` 对象均为 `2407423351913df9b489ecebc8d1bfa404b64c6e`（独立公钥验签通过、GitHub `Verified`），剥离后的冻结发行源码提交为 `b53d79ac46b55125106fa846d404ceab5358e47e`（Tree `fae659151e8a0f244ff777bd44c42b9e00a02aaf`），发布时双端 `main` 为 `9f2a14cb6ebaf52df321dc55a74810dc417fa3d4`。
+- **公开附件与线上入口**：七份手动上传附件（纯净插件包 `starweave-addon-0.1.0.zip`、四端中性示例沙盒、`starweave-sandbox-0.1.0-LICENSES.zip` 与 `SHA256SUMS.txt`）经无凭据匿名重下与冻结原件逐字节一致，六份发行文件 `sha256sum -c` 6/6 通过，插件包与公开发行源码 `214/214` 一致，Android Release APK v2/v3 验签通过；双语校验说明、版本化指南链接与锚点、中央文档站（`https://docs.cbnv.me/starweave/`）及网页试玩（`https://starweave.cbnv.me/`）均已通过线上复验，机器快照预发布 `docs-snapshots`（ID `506284248`）保持隔离未受影响。
+- **未授权项与保留硬件边界**：**正式公开发布已完成**，但 **GitHub Secrets/Actions 正式签名 CI 尚未授权启用**；**Linux 实体手柄、macOS 实体音频与 Apple Silicon** 继续保留为公开已知硬件待验边界。已冻结的 `v0.1.0` 标签、发行源码、Release 正文与附件不再返工改动。
 
-## 阶段 C 外部发布状态（发布准备已验收，实际执行待授权）
+## 阶段 C 外部发布与品牌网页交付（均已验收）
 
-阶段 C 发布准备已完成定向纠偏、真实 Git 提交归档演练和全量复验。仓库整理后的功能提交已经真实执行 `git commit` 并推送到 GitHub 与 CNB（含按维护者授权重写的 51 条非规范正文历史，经 `--force-with-lease` 同步双端，提交树不变）；尚未执行的是 `v0.1.0` 附注标签、正式 GitHub Release 创建与产物上传、GitHub Secrets/Actions 正式签名流水线启用，以上均须维护者对实际执行范围另行明确授权。中央文档站接入已由维护者按“参考其他项目的做法”另行授权，执行顺序见 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md)。
+2027-01-02 · 经维护者授权与多轮独立只读复审，阶段 C 全部正式外部发布事项已完成并验收收口：
 
-> 状态区分：**首版原生发行候选与发布准备已验收**，但**阶段 C 正式外部发布尚未执行**——六份最终拟公开发行原件保持冻结不重建不重签（历史构建输入对照如实记录为桌面 `258/260`、Android Release 与临时 `orient6` 各 `259/260`，差异仅涉及构建后更新且不进入 Godot 导出产物的 `RELEASE_BUILD.md` 及桌面排除的 `ANDROID_TEMPLATE_NOTICES.txt`）；Linux 实体手柄与 macOS 实体音频/Apple Silicon 硬件继续维持公开已知硬件待验边界（不阻断 `0.1.0`）；中央文档站（`https://docs.cbnv.me/starweave/`）已按 ADR-0021 上线（机器预发布快照 `docs-snapshots` 不属于正式 `v0.1.0` Release；来源自动发布 run `53114721611` 的 `verify`/`build`/`publish`/`notify` 全部 success，中央聚合 run `53114837983` 的 `assemble`/`deploy` 均 success，来源 `notify` 读取线上 `https://docs.cbnv.me/snapshots.json` 确认回执，本机访问中英文地址返回 HTTP 200）；随包双语说明指向 `v0.1.0` 标签的 GitHub 远程指南链接与实际锚点须在公开发布前逐条核验；`0.2.0` 版本切换与引擎新功能代码施工尚未启动。
+- **功能历史治理与双端切换（已验收）**：原公开 72 笔历史整理为 103 笔等价功能提交与 1 笔来源协调提交（共 104 笔，`main = 9f2a14cb...`），双端（GitHub / CNB）与中央文档仓协调工作流（`15a938ff...`）顺利同步，GitHub 三层门禁、中央文档站快照发布（`https://docs.cbnv.me/starweave/`）及网页试玩重新部署（`https://starweave.cbnv.me/`，「双方织星」折叠织带品牌标识）均已验收通过（详见 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md)、[ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md)）。
+- **正式打标与 GitHub Release 公开（已验收）**：在台账未变的冻结发行基线提交 `b53d79ac46b55125106fa846d404ceab5358e47e` 创建并双端推送签名附注标签 `v0.1.0`（`24074233...`），创建草稿并上传七份冻结附件，按复审反馈区分单文件/全量双语校验说明后正式公开 GitHub Release `507321459` 并设为 `Latest`，无凭据匿名复验与独立复审均 0 阻塞通过；仓外保留完整发布交接归档。
 
-### 阶段 C 发布准备定向复核（已验收 · 未执行外部发布）
+### 阶段 C 发布准备定向复核（已验收 · 历史预演基线记录）
 
 - **Git 对象字节一致性**：仅对 Kenney CC0 许可原件增加精确 `.gitattributes -text` 例外，第三方原件未修改。六组隔离提交均通过真实 pre-commit 暂存快照和 commit-msg 检查；确认最终索引树与 `HEAD^{tree}` 一致后，以 `git archive HEAD` 导出实际提交快照，全部 `453/453` 个 Git 文件与预期工作区逐字节一致。许可原件在快照中为 `605 B`，`SHA-256 = ecb50277ad7df30022cbea18a22fe485b025f89f2a35dceb29213fdc3306c9a0`，并与实际包含它的五份冻结发行原件一致。
 - **提交分组与中间快照**：六组实际文件数为 `22 / 87 / 53 / 55 / 63 / 12`；混编样例及验证脚本已前移至第 5 组，第 5 组自身真实提交归档即通过双语链接 `213/213`，不再依赖第 6 组补目标。全部 8 份源 `*.import` 保留，`dist/`、`.godot/` 与 `.import/` 缓存均未入仓。
@@ -292,9 +292,9 @@ Step 5C 在 L4 `samples/sandbox/` 交付中性原创 2D RPG 示例沙盒（「�
 | 首版发布前 · 批 P1 混编验证 | 已验收 | 按 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) 完成 L3 `DamageFormulaPolicy` + L0 `SaveStorageContract` 双 Rust (`gdext`) 扩展点、类型化字典输入签名预检加固、双向存档互操作、逐场切换与移除扩展纯脚本回退，已正式验收 |
 | 首版发布前 · 批 P2 候选插件包 | 已验收 | 已完成 `0.1.0` 确定性候选插件发布包 `starweave-addon-0.1.0.zip`（`SHA-256 = 249c60e8...`）、源码一致性校验、双语发行说明、三种安装方式与干净/已有工程及真实图形编辑器交付验证，已正式验收 |
 | 首版发布前 · 批 P3 跨平台与收口 | 已验收 | 批 P3 按 `P3a → P3b → P3c` 分三批推进并**整体正式验收通过**：**批 P3a 已验收**（P2 基线溯源、四端原生导出、编辑器隔离与 8 份许可核查及四端图形预验）；**批 P3b 已验收**（Linux/Windows 11 VM/macOS Sequoia VM/Android 14 模拟器完整标准路线、跨进程存读档、持键/持摇杆失焦与后台恢复补验、原生 `420 → 560 → 420 DPI` 补验、虚拟触控替换与同源临时 `orientation=6` 旋转/刘海安全区均已通过）；**批 P3c 已验收**（完成发行身份定稿、沙盒离线许可视图与 Android 官方模板额外组件声明含逐字 LLVM 例外/ThreeTenBP BSD-3-Clause/Boost 1.0/`kotlinx.coroutines 1.6.4` NOTICE、无密钥四端沙盒导出、三端桌面冒烟、正式 Release APK ECDSA P-256 v2+v3 签名、ARM64 物理真机 Android 16 全链路及维护者人工签收与发布准备归档，Linux 实体手柄与 macOS 实体音频/Apple Silicon 留作公开硬件待验边界，详见 [ADR-0019](../adr/ADR-0019-prerelease-rust-interop-and-delivery-boundaries.md) §6） |
-| 品牌与网页预览 · 标识、Web 试玩站与中央文档接入 | 待确认（实现与验证已完成，待维护者签收） | 按 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md) 与 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md) 交付「双方织星」折叠织带母版与同源派生、`game/` 单线程 Web 沙盒、OFL 中文子集、共享主题外壳与玩家精简首页/独立源码许可子页、手动 `web_preview.yml` 构建/验收/部署/公网复核流水线；预览首次公网验证 run `53108045905` 全绿；中央文档站已上线（来源自动快照 run `53114721611`、中央聚合与线上回执 run `53114837983` 全绿）；不改冻结原生交付，置 `待确认` 交由维护者签收 |
-| 阶段 C · 首版 `0.1.0` 外部发布 | 准备已验收；正式外部执行待授权 | 仓库内工程与发布准备已全部验收，此前正文重写已推送双端，本次功能历史整理与中央快照协调另待签收及切换授权；中央文档站已按兄弟项目快照机制上线（`docs-snapshots` 预发布快照非正式 Release）；尚未执行正式 `v0.1.0` 打标、正式 GitHub Release 公开与产物上传、远端 `v0.1.0` 指南锚点核验或 CI 正式签名接入，等待维护者明确授权。若沿用冻结候选 ZIP，`v0.1.0` 标签候选基线为已实测 `--verify-source` `214/214` 且三套原生输入 `258/259/259` 的台账未变提交 `b53d79ac46b55125106fa846d404ceab5358e47e` |
-| 远期 | 待讨论 | 代码插件与 Mod、复杂任务编排、3D 世界。首版只记接入位置，不创建实现或空壳 |
+| 品牌与网页预览 · 标识、Web 试玩站与中央文档接入 | 已验收 | 按 [ADR-0020](../adr/ADR-0020-brand-identity-and-web-preview-boundaries.md) 与 [ADR-0021](../adr/ADR-0021-central-docs-snapshot-and-commit-body-standard.md) 交付「双方织星」折叠织带母版与同源派生、`game/` 单线程 Web 沙盒、OFL 中文子集、共享主题外壳与玩家精简首页/独立源码许可子页、手动 `web_preview.yml` 与中央文档站自动快照；已完成阶段 C 历史切换后的重新部署、公网复核与正式验收，未改动冻结原生交付 |
+| 阶段 C · 首版 `0.1.0` 外部发布 | 已验收 | 已完成 104 笔功能历史双端切换、GitHub/CNB 双端签名附注标签 `v0.1.0`（对象 `24074233...` → 提交 `b53d79ac...`，插件 ZIP 与公开发行源码 `214/214` 一致）及正式 GitHub Release（ID `507321459`，`Latest` 指向 `v0.1.0`，七份附件匿名重下逐字节一致，双语校验说明与公开链接/站点复验通过），`docs-snapshots` 机器快照保持隔离；**正式签名 CI 尚未授权启用**，Linux 实体手柄与 macOS 实体音频/Apple Silicon 维持公开硬件待验边界 |
+| 远期 | 待讨论 | 下一版本待维护者另行启动；代码插件与 Mod、复杂任务编排、3D 世界在首版仅记接入位置，不提前创建实现或空壳 |
 
 仓库治理沿用 Step 1 的三层门禁。[返工提醒](../../tools/REWORK_GUARD.md)供各阶段的开发 Agent 使用，已用同一组计数规则验证六种客户端的事件样例和通用命令行。它不改变玩法验收条件。
 
