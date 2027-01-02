@@ -17,7 +17,7 @@ Step 5E 落地 `docs-site/` 与 `docs-pages.yml` 时，中央仓 `manifests/proj
 
 - 保留 ADR-0018 的 `docs/guide/` 单源、VitePress 隔离于 `docs-site/`、同提交只读 `verify` 前置门禁与 `GOV-005` 定向放行不变。
 - `docs-pages.yml` 的 `snapshot` Job 条件改为 `needs.verify.result == 'success' && github.ref == 'refs/heads/main'`，不再检查 `vars.DOCS_SNAPSHOT_ENABLED`；`skip_publish` 保持 `${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}`。因此 `main` 上符合路径的推送或手动 `skip_deploy=false` 会自动发布来源快照，手动 `skip_deploy=true` 只做构建与校验。
-- 当前固定调用 `build-snapshot.yml@a45a3b97a2f6842a19a05791cf26c10045a2f76e`。品牌历史改写后，中央站仅允许 `starweave` 从已发布的 `795a7fe` 迁移到 `26e8c10` 或其后代。快照前进后继续按祖先关系校验。后续升级须另行审查并更新 40 位 SHA。
+- 当前固定调用 `build-snapshot.yml@15a938ff53ff93c24fa3370d059dd94966388318`。保留品牌换版的 `795a7fe` → `26e8c10` 记录。另为 `starweave` 登记从 `320c67288b1ca2d4510a8165eb5f84a3265b9ef2` 到完整等价主线 `a19dbca98377a5462bb112c2f41b6935c9b9bcb3` 的切换。每条记录仅接受对应目标或其后代，快照前进后继续校验普通祖先关系。后续升级须另行审查并更新 40 位 SHA。
 - Secrets 只传专用 GitHub App 凭据 `DOCS_DISPATCH_APP_CLIENT_ID` 与 `DOCS_DISPATCH_APP_PRIVATE_KEY`（与其他项目一致），**不再传 `DOCS_DISPATCH_TOKEN`**，避免误回退到广权限个人令牌。专用 App 仅安装于 `CyberNova2333/cybernova-docs`、仅具 `Actions: write`、无 `Contents` 写权限。
 - 私钥与 Client ID 由维护者本人在本机终端写入仓库 Secrets；Agent 不读取、不输出、不经 shell 传输本地 PEM 私钥内容。若来源 `notify` 运行时 Secrets 尚未配置，中央可复用工作流的 `publish` 仍用来源仓自己的 `GITHUB_TOKEN` 发布快照，而 `notify` 只给出未接通警告（不会伪造回执）。此时允许使用中央 `README.md` 明确规定的**手动触发恢复入口**（对中央 `deploy-pages.yml` 执行 `workflow_dispatch`，传 `source=starweave` 与 40 位来源提交 SHA）完成首次聚合上线，待维护者补齐 App Secrets 后恢复全自动通知与回执确认。
 - 来源仓的 `docs-snapshots` 是**预发布机器快照 Release**，不是 `v0.1.0` 正式标签或正式 `0.1.0` GitHub Release；创建或更新它不代表首版正式发布已公开。正式 `v0.1.0` 打标、正式 Release 与产物上传、远端 `v0.1.0` 指南锚点核验、CI 正式签名接入仍需维护者另行明确授权；中央文档站上线同样不阻塞后续 `0.2.0` 架构讨论。
@@ -51,7 +51,9 @@ flowchart LR
 
 ### 3. 标签基线在重写后的定位
 
-正文重写只改 commit message，不改任何提交树。原 `c9996113d215b0c766c5e129e964c6afc8461bda`（台账注入未变）对应重写后的提交为 **`3b0a9336d2e5415f6a39784373e43f9a546de3f7`**，其 tree SHA 仍为 `fae659151e8a0f244ff777bd44c42b9e00a02aaf`。已在 `git archive` 导出的新提交快照上实测 `--verify-source` 对冻结候选 ZIP（SHA-256 `5a6293c00955011837667957fdf584e62a86406251dbc3c75a273aef56cfb6d5`）为 **214/214**，三套原生历史构建输入匹配为桌面 **258/260**、Android Release **259/260**、orient6 **259/260**。若阶段 C 沿用冻结 ZIP 打 `v0.1.0` 标签，应指向该提交而非含新注入台账的 `main` HEAD；打标动作本身仍待维护者另行授权。
+此前正文重写只改 commit message，不改任何提交树。原 `c9996113d215b0c766c5e129e964c6afc8461bda`（台账注入未变）对应重写后的提交为 **`3b0a9336d2e5415f6a39784373e43f9a546de3f7`**，其 tree SHA 仍为 `fae659151e8a0f244ff777bd44c42b9e00a02aaf`。已在 `git archive` 导出的新提交快照上实测 `--verify-source` 对冻结候选 ZIP（SHA-256 `5a6293c00955011837667957fdf584e62a86406251dbc3c75a273aef56cfb6d5`）为 **214/214**，三套原生历史构建输入匹配为桌面 **258/260**、Android Release **259/260**、orient6 **259/260**。
+
+后续功能历史整理保留前 15 笔提交，重排后与上述冻结候选同树的提交为 **`b53d79ac46b55125106fa846d404ceab5358e47e`**。若阶段 C 沿用冻结 ZIP，`v0.1.0` 标签只能指向该候选。等价主线与工作流协调提交均含更新后的许可台账。真实历史切换、打标和发布仍须分别授权。
 
 ## 三、已完成的执行事实与记录口径
 
